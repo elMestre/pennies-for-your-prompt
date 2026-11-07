@@ -13,6 +13,21 @@ export const register: Register = on => {
   let last: number | undefined // the session's cost at the previous answer
   let tokens = none() // since then, every turn's: the main loop's and its subagents'
 
+  on('session.start', async ($, e, next) => {
+    await $.command.register({ name: 'pennies', description: 'What Codex and Claude Code cost today, this week and this month', immediate: true })
+    return next(e)
+  })
+
+  // /pennies is the report of pennies.mjs, which comes with the mod, so it needs Node.js.
+  on('command.run', { command: 'pennies' }, async $ => {
+    try {
+      const { exitCode, stdout, stderr } = await $.process.run(['node', `${$.plugin.root}/pennies.mjs`, '--report'], { timeoutMs: 60_000 })
+      return { text: exitCode === 0 ? stdout.trimEnd() : stderr.trim() || `pennies.mjs --report failed with exit code ${exitCode}` }
+    } catch {
+      return { text: '/pennies needs Node.js 20 or later.' }
+    }
+  })
+
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined && last === undefined) last = (await $.session.usage()).cost?.usd
     return next(e)

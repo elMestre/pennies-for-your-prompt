@@ -36,3 +36,23 @@ test("each answer costs what the session's counter went up by since the previous
   expect((await answer('t3', 'hello', usage('claude-opus-5-5', 1_000, 0, 0, 10))).text)
     .toBe('$0.050 this response · $0.050 session · 1K in (0% cached) · 10 out')
 })
+
+test('/pennies shows the report of the pennies.mjs that comes with the mod', async ($, on) => {
+  const ran: string[][] = []
+  let hasNode = true
+  on('command.register', () => ({ value: { command: 'pennies' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.run', (_, e) => {
+    if (!hasNode) throw new Error('node: not found')
+    ran.push([...e.argv])
+    return { value: { exitCode: 0, stdout: 'the table\n', stderr: '' } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const command = { command: 'pennies', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
+  expect((await $.command.run(command)).text).toBe('the table')
+  expect(ran.map(([node, file, flag]) => [node, file.endsWith('/pennies.mjs'), flag])).toEqual([['node', true, '--report']])
+
+  hasNode = false
+  expect((await $.command.run(command)).text).toBe('/pennies needs Node.js 20 or later.')
+})

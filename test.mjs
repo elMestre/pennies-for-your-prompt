@@ -123,5 +123,55 @@ setTimeout(() => appendFileSync(claude, answer('m4', 'claude-opus-5-5', 'end_tur
 assert.equal(await late, '$0.093 this response · $0.186 session · 190K in (89% cached) · 1.1K out');
 assert.equal(await run({ prompt_id: 'p1', transcript_path: claude }), '$0.094 this response · $0.186 session · 61K in (82% cached) · 800 out');
 
+// --report: every transcript of both tools, subagents included, each response once, in local
+// time. The clock is fixed at Saturday 7 November 2026, 14:00 in Madrid.
+const rep = join(dir, 'rep'), repScript = join(rep, 'pennies.mjs'); // a fresh copy, to see that the report writes nothing
+mkdirSync(rep);
+copyFileSync(script, repScript);
+copyFileSync(join(fixed, 'prices.json'), join(rep, 'prices.json'));
+const report = (env) => new Promise((resolve, reject) => execFile(process.execPath, [
+  '--import', 'data:text/javascript,' + encodeURIComponent(`const D = Date, t = new D('2026-11-07T14:00:00+01:00').getTime();
+    globalThis.Date = class extends D { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } };
+    globalThis.fetch = async () => ${OFFLINE};`),
+  repScript, '--report',
+], { env: { ...process.env, TZ: 'Europe/Madrid', PLUGIN_DATA: '', ...env } }, (err, out) => (err ? reject(err) : resolve(out))));
+const homes = join(dir, 'homes'), projects = join(homes, 'claude/projects'), sessions = join(homes, 'codex/sessions/2026/11/07');
+for (const folder of [join(projects, 'p/s1/subagents'), sessions, join(homes, 'codex/archived_sessions')]) mkdirSync(folder, { recursive: true });
+const when = (local, text) => text.replace('2026-10-22T10:00:00.000Z', new Date(local).toISOString());
+const opus = (id, local, output_tokens, model = 'claude-opus-5-5') => when(local, answer(id, model, 'end_turn', 0, 0, 0, 0, output_tokens)); // $20 per 1M out
+writeFileSync(join(projects, 'p/s1.jsonl'), [
+  opus('m1', '2026-11-07T10:00+01:00', 50_000),       // $1.00 today
+  opus('m2', '2026-11-03T09:00+01:00', 100_000),      // $2.00 this week
+  opus('m3', '2026-10-30T09:00+01:00', 25_000),       // $0.50 last week, last month
+  opus('m4', '2026-10-10T09:00+02:00', 250_000),      // $5.00 last month
+  opus('m7', '2026-11-07T00:30+01:00', 5_000),        // $0.10 today, though still yesterday in UTC
+  opus('m8', '2026-11-01T12:00+01:00', 10_000),       // $0.20 on Sunday: last week, this month
+  opus('m5', '2026-09-20T09:00+02:00', 500_000),      // before the report
+  opus('x1', '2026-11-07T11:00+01:00', 10, 'claude-x'), // no price
+].join('\n'));
+writeFileSync(join(projects, 'p/s2.jsonl'), opus('m1', '2026-11-07T10:00+01:00', 50_000));                  // a resumed session repeats m1
+writeFileSync(join(projects, 'p/s1/subagents/agent-a.jsonl'), opus('m6', '2026-11-07T11:30+01:00', 5_000)); // $0.10 today
+const rollout = (turn_id, local, response_id, u) => [line('turn_context', { turn_id, model: 'gpt-5.5' }),
+  when(local, line('token_usage_record', { turn_id, response_id, usage: u }))].join('\n');
+writeFileSync(join(sessions, 'rollout-a.jsonl'), rollout('t1', '2026-11-07T09:00+01:00', 'r1', usage(10_000, 0, 0, 1_000))); // $0.08 today
+writeFileSync(join(sessions, 'rollout-b.jsonl'), rollout('t1', '2026-11-07T09:00+01:00', 'r1', usage(10_000, 0, 0, 1_000))); // a fork repeats r1
+writeFileSync(join(homes, 'codex/archived_sessions/rollout-c.jsonl'), rollout('t2', '2026-10-15T09:00+02:00', 'r2', usage(0, 0, 0, 100_000))); // $3.00 last month
+const table = (await report({ CLAUDE_CONFIG_DIR: join(homes, 'claude'), CODEX_HOME: join(homes, 'codex') })).split('\n');
+assert.deepEqual(table.map((row) => row.trim().split(/\s{2,}/)), [
+  ['At API list prices, in local time. Weeks start on Monday.'], [''],
+  ['Today', 'This week', 'Last week', 'This month', 'Last month'],
+  ['Claude Code', '$1.20', '$3.20', '$0.70', '$3.40', '$5.50'],
+  ['claude-opus-5-5', '$1.20', '$3.20', '$0.70', '$3.40', '$5.50'],
+  ['Codex', '$0.08', '$0.08', '-', '$0.08', '$3.00'],
+  ['gpt-5.5', '$0.08', '$0.08', '-', '$0.08', '$3.00'],
+  ['Total', '$1.28', '$3.28', '$0.70', '$3.48', '$8.50'],
+  [''],
+  ["No price for claude-x (1 response), so it's left out."],
+  ["Claude Code deletes transcripts after 30 days, so Last month may lack Claude Code responses from before Oct 8, 2026. To keep them longer, raise cleanupPeriodDays in Claude Code's settings.json."],
+  [''],
+]);
+assert.equal(new Set(table.slice(2, 8).map((row) => row.length)).size, 1); // the columns line up
+assert.deepEqual(readdirSync(rep).sort(), ['pennies.mjs', 'prices.json']);
+
 rmSync(dir, { recursive: true });
 console.log('ok');

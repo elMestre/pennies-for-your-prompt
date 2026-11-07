@@ -2,7 +2,8 @@
 // Reads the transcript the agent already keeps on disk. Its one network request fetches the
 // price list, at most every two hours, and the only file it writes is its copy of that list.
 // SPDX-License-Identifier: MIT-0
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +17,7 @@ const PRICES_URL = 'https://raw.githubusercontent.com/elMestre/pennies-for-your-
 const here = fileURLToPath(new URL('.', import.meta.url));
 let prices;
 
-async function loadPrices() {
+async function loadPrices({ save = true } = {}) {
   const folder = process.env.PLUGIN_DATA || here, copy = join(folder, 'pennies-prices.json');
   let text, age = Infinity;
   try { text = readFileSync(copy, 'utf8'); age = Date.now() - statSync(copy).mtimeMs; } catch {} // first run
@@ -33,7 +34,7 @@ async function loadPrices() {
   }
   // Saved even when the download failed, so the old copy counts as fresh and the next try is two hours later.
   const tmp = `${copy}.${process.pid}`; // renamed into place, so no run reads half a file
-  try { mkdirSync(folder, { recursive: true }); writeFileSync(tmp, text); renameSync(tmp, copy); } catch {} // read-only folder: download again next time
+  if (save) try { mkdirSync(folder, { recursive: true }); writeFileSync(tmp, text); renameSync(tmp, copy); } catch {} // read-only folder: download again next time
   return JSON.parse(text);
 }
 
@@ -71,7 +72,7 @@ function codexResponses(lines, hook) {
     } else if (item.type === 'token_usage_record') {
       const model = modelOf.get(p.turn_id) ?? hook.model, u = p.usage;
       responses.push({
-        model, inTurn: p.turn_id === hook.turn_id, cost: prices.codex[model] && codexCost(prices.codex[model], u),
+        id: p.response_id, time: Date.parse(item.timestamp), model, inTurn: p.turn_id === hook.turn_id, cost: prices.codex[model] && codexCost(prices.codex[model], u),
         input: u.input_tokens, cached: u.cached_input_tokens, output: u.output_tokens,
       });
     }
@@ -90,24 +91,94 @@ function claudeResponses(lines, hook) {
     try { item = JSON.parse(line); } catch { continue; } // a line Claude Code is still writing
     if (item.type === 'user') prompt = item.promptId ?? prompt;
     else if (item.type === 'assistant' && item.message?.usage && item.message.model !== '<synthetic>') {
-      byId.set(item.message.id, { message: item.message, prompt });
+      byId.set(item.message.id, { message: item.message, prompt, time: Date.parse(item.timestamp) });
     }
   }
-  return [...byId.values()].map(({ message: m, prompt: p }) => {
+  return [...byId.values()].map(({ message: m, prompt: p, time }) => {
     const model = m.model.replace(/-\d{8}$/, ''), u = m.usage; // claude-haiku-4-5-20251001
     const read = u.cache_read_input_tokens ?? 0;
     return {
-      model, inTurn: p !== undefined && p === hook.prompt_id, cost: prices.claude[model] && claudeCost(prices.claude[model], u),
+      id: m.id, time, model, inTurn: p !== undefined && p === hook.prompt_id, cost: prices.claude[model] && claudeCost(prices.claude[model], u),
       input: u.input_tokens + read + (u.cache_creation_input_tokens ?? 0), cached: read, output: u.output_tokens,
       done: m.stop_reason != null && m.stop_reason !== 'tool_use',
     };
   });
 }
 
+// --report: what Codex and Claude Code cost per model today, this week (from Monday), last week,
+// this month and last month, in local time, at the prices of the line after each answer. Each
+// response counts once, however many transcripts repeat it (resumed and forked sessions do), and
+// subagents count: their transcripts sit in the same folders.
+function report() {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+  const day = (month, date) => new Date(y, month, date).getTime(); // local midnight; day 0 is the month before's last
+  const monday = d - ((now.getDay() + 6) % 7);
+  const periods = [
+    ['Today', day(m, d), Infinity], ['This week', day(m, monday), Infinity], ['Last week', day(m, monday - 7), day(m, monday)],
+    ['This month', day(m, 1), Infinity], ['Last month', day(m - 1, 1), day(m, 1)],
+  ];
+  const from = Math.min(...periods.map(([, start]) => start));
+  const date = (t) => new Date(t).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' });
+  const claudeHome = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+  const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex');
+
+  const responses = new Map(); // tool and response id -> response
+  for (const [tool, folder, parse] of [
+    ['Claude Code', join(claudeHome, 'projects'), claudeResponses],
+    ['Codex', join(codexHome, 'sessions'), codexResponses],
+    ['Codex', join(codexHome, 'archived_sessions'), codexResponses],
+  ]) {
+    let names = [];
+    try { names = readdirSync(folder, { recursive: true }); } catch {} // not installed
+    for (const name of names) {
+      const file = join(folder, name);
+      if (!name.endsWith('.jsonl') || statSync(file).mtimeMs < from) continue; // transcripts only grow
+      for (const r of parse(readFileSync(file, 'utf8').split('\n'), {})) if (r.time >= from) responses.set(`${tool} ${r.id}`, { ...r, tool });
+    }
+  }
+
+  const rows = new Map(), unpriced = new Map(); // tool -> model -> cost per period; model -> responses
+  for (const { tool, model, time, cost } of responses.values()) {
+    if (cost === undefined) { unpriced.set(model, (unpriced.get(model) ?? 0) + 1); continue; }
+    const models = rows.get(tool) ?? rows.set(tool, new Map()).get(tool);
+    const row = models.get(model) ?? models.set(model, periods.map(() => 0)).get(model);
+    periods.forEach(([, start, end], i) => { if (time >= start && time < end) row[i] += cost; });
+  }
+  if (!rows.size && !unpriced.size) return `No Codex or Claude Code responses since ${date(from)}.`;
+
+  const sum = (list) => periods.map((_, i) => list.reduce((s, row) => s + row[i], 0));
+  const table = [['', ...periods.map(([name]) => name)]];
+  for (const [tool, models] of [...rows].sort()) {
+    table.push([tool, ...sum([...models.values()])]);
+    for (const [model, row] of [...models].sort((a, b) => b[1].at(-1) + b[1][3] - a[1].at(-1) - a[1][3])) table.push([`  ${model}`, ...row]);
+  }
+  table.push(['Total', ...sum([...rows.values()].flatMap((models) => [...models.values()]))]);
+  const cells = table.map((row) => row.map((c) => (typeof c === 'string' ? c : !c ? '-' : c < 0.01 ? '<$0.01' : '$' + c.toFixed(2))));
+  const widths = cells[0].map((_, i) => Math.max(...cells.map((row) => row[i].length)));
+  const out = cells.map((row) => row.map((c, i) => (i ? c.padStart(widths[i]) : c.padEnd(widths[0]))).join('  ').trimEnd());
+
+  const notes = [...unpriced].map(([model, n]) => `No price for ${model} (${n} response${n > 1 ? 's' : ''}), so it's left out.`);
+  let days = 30; // Claude Code deletes older transcripts
+  try { days = JSON.parse(readFileSync(join(claudeHome, 'settings.json'), 'utf8')).cleanupPeriodDays ?? days; } catch {}
+  const kept = Date.now() - days * 864e5, short = periods.filter(([, start]) => start < kept).map(([name]) => name);
+  if (rows.has('Claude Code') && short.length) {
+    notes.push(`Claude Code deletes transcripts after ${days} days, so ${short.join(' and ')} may lack Claude Code responses from before ${date(kept)}. To keep them longer, raise cleanupPeriodDays in Claude Code's settings.json.`);
+  }
+  return ['At API list prices, in local time. Weeks start on Monday.', '', ...out, ...(notes.length ? ['', ...notes] : [])].join('\n');
+}
+
 const usd = (x) => '$' + x.toFixed(x < 1 ? 3 : 2);
 const count = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format;
 
-try {
+if (process.argv[2] === '--report') {
+  try {
+    prices = await loadPrices({ save: false }); // run by hand, maybe from inside a plugin's folder, which must stay as installed
+    process.stdout.write(report() + '\n');
+  } catch (err) {
+    process.stderr.write(`pennies-for-your-prompt: ${err.message}\n`);
+    process.exitCode = 1;
+  }
+} else try {
   const hook = JSON.parse(readFileSync(0, 'utf8'));
   if (!hook.transcript_path) process.exit(0);
   prices = await loadPrices();

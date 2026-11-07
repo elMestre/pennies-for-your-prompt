@@ -145,6 +145,39 @@ The hook prices the transcript with this repo's price list instead, so it leaves
 
 If you set `CLAUDE_CONFIG_DIR`, use that folder instead of `~/.claude`.
 
+## Report
+
+`/pennies` in Claude Code, with the mod, shows what Codex and Claude Code cost per model today, this week, last week, this month and last month, in local time, at the prices in `prices.json`:
+
+```
+At API list prices, in local time. Weeks start on Monday.
+
+                   Today  This week  Last week  This month  Last month
+Claude Code        $1.20      $3.20      $0.70       $3.40       $5.50
+  claude-opus-5-5  $1.20      $3.20      $0.70       $3.40       $5.50
+Codex              $0.08      $0.08          -       $0.08       $3.00
+  gpt-5.5          $0.08      $0.08          -       $0.08       $3.00
+Total              $1.28      $3.28      $0.70       $3.48       $8.50
+```
+
+From a terminal, it's `node pennies.mjs --report` with the script you installed:
+
+```sh
+node ~/.claude/pennies.mjs --report   # the Claude Code hook
+node ~/.codex/pennies.mjs --report    # the Codex hook
+node ~/.codex/plugins/cache/pennies-for-your-prompt/pennies/*/pennies.mjs --report   # the Codex plugin
+```
+
+On Windows (PowerShell), the Codex plugin's is:
+
+```powershell
+node (Resolve-Path "$HOME\.codex\plugins\cache\pennies-for-your-prompt\pennies\*\pennies.mjs") --report
+```
+
+Both need Node.js 20 or later. The report reads every Claude Code transcript and Codex session since the start of last month, subagents' included, and counts each response once, though resumed and forked sessions repeat some. It takes a second or two for hundreds of megabytes, and writes nothing.
+
+Claude Code deletes transcripts after 30 days, so the report says when last month is incomplete; to keep them longer, raise `cleanupPeriodDays` in `~/.claude/settings.json`. Unlike the mod's line, the report prices transcripts, so it leaves out the few calls that never reach them.
+
 ## How it works
 
 Codex and Claude Code write each session to a transcript file, including the token usage of every model response. When a response ends, they run this hook and pass it the transcript path and the id of the turn (Codex) or prompt (Claude Code). The script adds up that turn's usage, prices it, and hands back a message to display.
