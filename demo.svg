@@ -4,7 +4,7 @@
 <circle cx="42" cy="22" r="6" fill="#febc2e"/>
 <circle cx="62" cy="22" r="6" fill="#28c840"/>
 <rect x="18" y="37" width="379" height="21" fill="#3a3a3a"/>
-<rect x="15" y="246" width="714" height="24" rx="5" fill="none" stroke="#e8a33d" stroke-width="1.5"/>
+<rect x="15" y="246" width="714" height="24" rx="5" fill="none" stroke="#B23A34" stroke-width="2"/>
 <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Adwaita Mono', monospace" font-size="14" xml:space="preserve">
 <text x="22" y="52"><tspan fill="#949494">❯ </tspan><tspan fill="#ffffff">In one sentence: what does pennies.mjs do?</tspan></text>
 <text x="22" y="94"><tspan fill="#949494">  Searched for </tspan><tspan fill="#d0d0d0" font-weight="bold">1</tspan><tspan fill="#949494"> pattern, ran </tspan><tspan fill="#d0d0d0" font-weight="bold">2</tspan><tspan fill="#949494"> shell commands</tspan></text>
