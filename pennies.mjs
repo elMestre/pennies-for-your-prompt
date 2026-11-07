@@ -2,18 +2,22 @@
 // Reads the transcript the agent already keeps on disk. Its one network request fetches the
 // price list, at most every two hours, and the only file it writes is its copy of that list.
 // SPDX-License-Identifier: MIT-0
-import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
 // USD per 1M tokens, from prices.json in this repo; README (Prices) explains the format.
-// A prices.json next to this script is used as is. Otherwise the script keeps its own copy,
-// pennies-prices.json, and downloads it again when it's two hours old. Only data, never code.
+// The script keeps a copy, pennies-prices.json, and downloads prices.json again when the copy
+// is two hours old. Only data, never code. As a plugin it keeps the copy in the plugin's data
+// folder, $PLUGIN_DATA, since Codex reviews a plugin's hooks again when its files change, and
+// falls back to the prices.json the plugin ships when it has no copy and can't download one.
 const PRICES_URL = 'https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json';
+const here = fileURLToPath(new URL('.', import.meta.url));
 let prices;
 
 async function loadPrices() {
-  try { return JSON.parse(readFileSync(new URL('prices.json', import.meta.url), 'utf8')); } catch (err) { if (err.code !== 'ENOENT') throw err; }
-  const copy = new URL('pennies-prices.json', import.meta.url);
+  const folder = process.env.PLUGIN_DATA || here, copy = join(folder, 'pennies-prices.json');
   let text, age = Infinity;
   try { text = readFileSync(copy, 'utf8'); age = Date.now() - statSync(copy).mtimeMs; } catch {} // first run
   if (age < 2 * 36e5) return JSON.parse(text); // two hours
@@ -24,11 +28,12 @@ async function loadPrices() {
     if (!codex || !claude) throw new Error('not a price list');
     text = latest;
   } catch (err) {
+    try { text ??= readFileSync(join(here, 'prices.json'), 'utf8'); } catch {} // the list a plugin ships
     if (!text) throw new Error(`couldn't download prices from ${PRICES_URL} (${err.message})`);
   }
   // Saved even when the download failed, so the old copy counts as fresh and the next try is two hours later.
-  const tmp = new URL(`pennies-prices.json.${process.pid}`, import.meta.url); // renamed into place, so no run reads half a file
-  try { writeFileSync(tmp, text); renameSync(tmp, copy); } catch {} // read-only folder: download again next time
+  const tmp = `${copy}.${process.pid}`; // renamed into place, so no run reads half a file
+  try { mkdirSync(folder, { recursive: true }); writeFileSync(tmp, text); renameSync(tmp, copy); } catch {} // read-only folder: download again next time
   return JSON.parse(text);
 }
 

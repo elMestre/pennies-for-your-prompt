@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/elMestre/pennies-for-your-prompt/actions/workflows/test.yml/badge.svg)](https://github.com/elMestre/pennies-for-your-prompt/actions/workflows/test.yml)
 
-A [Codex](https://github.com/openai/codex) hook and [Claude Code](https://code.claude.com) mod that tell you what each response cost.
+A [Codex](https://github.com/openai/codex) plugin and [Claude Code](https://code.claude.com) mod that tell you what each response cost.
 
 After every answer, you get a line like:
 
@@ -16,11 +16,25 @@ These are estimates at API list prices: OpenAI's for Codex, Anthropic's for Clau
 
 ## Install
 
-The hooks need Node.js 20 or later. The Claude Code mod doesn't.
+The Codex plugin and the hooks need Node.js 20 or later. The Claude Code mod doesn't.
 
 ### Codex
 
-You also need a Codex release from September 2026 or later.
+Tested with Codex 0.167.0. In a terminal:
+
+```sh
+codex plugin marketplace add elMestre/pennies-for-your-prompt && codex plugin add pennies@pennies-for-your-prompt
+```
+
+The next time you start Codex, it says the new hook needs review: choose **Review hooks**, check that it runs `node "$PLUGIN_ROOT/pennies.mjs"`, and press `t` to trust it. Codex skips hooks you haven't trusted, and asks again after each update of the plugin. From then on, every answer ends with a line like:
+
+```
+↳ Hook · $0.342 this response · $0.476 session · 400K in (85% cached) · 3.1K out
+```
+
+#### The hook, without the plugin
+
+You need a Codex release from September 2026 or later.
 
 1. Save `pennies.mjs` and the price list in your Codex folder.
 
@@ -147,11 +161,9 @@ On top of that, Claude Code responses pay 1.25x the input price for 5-minute cac
 
 ### Staying up to date
 
-The install saves the price list next to the script as `pennies-prices.json`. When that copy is two hours old, the script downloads `prices.json` from this repo again, so models released after you installed get a price too. It's a plain download from GitHub, like the install, and sends nothing from your sessions. Only data is downloaded, never code.
+The hook install saves the price list next to the script as `pennies-prices.json`; the Codex plugin keeps it in its data folder, `~/.codex/plugins/data/`, since Codex reviews a plugin's hook again when the plugin's files change. When that copy is two hours old, the script downloads `prices.json` from this repo again, so models released after you installed get a price too. It's a plain download from GitHub, like the install, and sends nothing from your sessions. Only data is downloaded, never code.
 
-If a download fails, the script keeps the copy it has and tries again two hours later. Node doesn't go through proxies on its own, so behind one, run the second install command again to refresh the prices.
-
-To set your own prices and never download anything, put a `prices.json` next to `pennies.mjs`. The script then uses that file as it is.
+If a download fails, the script keeps the copy it has and tries again two hours later. With no copy yet, a plugin uses the price list it came with. Node doesn't go through proxies on its own, so behind one, the prices are the ones you installed: run the second install command of the hook again, or update the plugin, to refresh them.
 
 If your model is missing, you'll see `no price for <model>`. Prices come from LiteLLM, so it gets one within a few hours of LiteLLM adding it. To add it sooner, see below.
 

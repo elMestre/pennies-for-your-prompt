@@ -1,0 +1,21 @@
+{
+  "name": "pennies",
+  "version": "0.4.0",
+  "description": "Shows what each Codex response cost, at API prices",
+  "hooks": {
+    "hooks": {
+      "Stop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "node \"$PLUGIN_ROOT/pennies.mjs\"",
+              "commandWindows": "node \"%PLUGIN_ROOT%\\pennies.mjs\"",
+              "timeout": 10
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

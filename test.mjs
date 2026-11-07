@@ -1,7 +1,7 @@
 // Run: node test.mjs. Feeds pennies.mjs made-up transcripts and checks the messages.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,8 +13,9 @@ for (const [model, p] of Object.entries({ ...prices.codex, ...prices.claude })) 
   if (p.long) numbers(`${model}.long`, p.long, ['above', 'input', 'cached', 'output', ...('cacheWrite' in p.long ? ['cacheWrite'] : [])]);
 }
 
-// The script runs from a copy next to its own price list, so it never downloads, and the
-// workflow that updates prices.json can't break these tests. Real rates, as of 2026-11-07.
+// The script runs offline from a copy next to its own price list, so it falls back to that
+// list and the workflow that updates prices.json can't break these tests. Real rates, as of
+// 2026-11-07. fetch is swapped before the script loads.
 const dir = mkdtempSync(join(tmpdir(), 'pennies-'));
 const fixed = join(dir, 'fixed'), script = join(fixed, 'pennies.mjs');
 mkdirSync(fixed);
@@ -30,8 +31,10 @@ writeFileSync(join(fixed, 'prices.json'), JSON.stringify({
     'claude-sonnet-4-5': { input: 3, cached: 0.3, output: 15 },
   },
 }));
-const run = (hook, args = [script], env = {}) => new Promise((resolve, reject) => {
-  const child = execFile(process.execPath, args, { env: { ...process.env, ...env } },
+const withFetch = (js, file = script) => ['--import', 'data:text/javascript,' + encodeURIComponent(`globalThis.fetch = async () => ${js}`), file];
+const OFFLINE = `{ throw new Error('offline'); }`;
+const run = (hook, args = withFetch(OFFLINE), env = {}) => new Promise((resolve, reject) => {
+  const child = execFile(process.execPath, args, { env: { ...process.env, PLUGIN_DATA: '', ...env } },
     (err, out) => (err ? reject(err) : resolve(out && JSON.parse(out).systemMessage)));
   child.stdin.end(JSON.stringify({ session_id: 's1', cwd: dir, hook_event_name: 'Stop', ...hook }));
 });
@@ -62,13 +65,13 @@ assert.equal(await run({ turn_id: 't2', model: 'gpt-5.6-terra', transcript_path:
 assert.equal(await run({ turn_id: 't3', model: 'gpt-9', transcript_path: codex }), 'no price for gpt-9 · $0.476 session (without gpt-9) · 1K in (0% cached) · 100 out');
 
 // Installed on its own, the script downloads prices.json and keeps the copy for two hours.
-// fetch is swapped before the script loads; the copy only has gpt-5.5, at `output` per 1M.
+// The list it downloads only has gpt-5.5, at `output` per 1M.
 const app = join(dir, 'app'), copy = join(app, 'pennies-prices.json');
 mkdirSync(app);
 copyFileSync(script, join(app, 'pennies.mjs'));
-const withFetch = (js) => ['--import', 'data:text/javascript,' + encodeURIComponent(`globalThis.fetch = async () => ${js}`), join(app, 'pennies.mjs')];
-const online = (output) => withFetch(`new Response('${JSON.stringify({ codex: { 'gpt-5.5': { input: 0, cached: 0, output } }, claude: {} })}')`);
-const offline = withFetch(`{ throw new Error('offline'); }`);
+const list = (output) => JSON.stringify({ codex: { 'gpt-5.5': { input: 0, cached: 0, output } }, claude: {} });
+const online = (output, file = join(app, 'pennies.mjs')) => withFetch(`new Response('${list(output)}')`, file);
+const offline = withFetch(OFFLINE, join(app, 'pennies.mjs'));
 const t1 = { turn_id: 't1', transcript_path: codex };
 const t1Cost = (usd) => `${usd} this response · ${usd} session (without gpt-5.6-terra, gpt-9) · 30K in (50% cached) · 1.7K out`;
 const age = (hours) => { const t = new Date(Date.now() - hours * 36e5); utimesSync(copy, t, t); };
@@ -77,10 +80,21 @@ assert.equal(await run(t1, online(1000)), t1Cost('$1.70'));
 age(1.5);
 assert.equal(await run(t1, online(2000)), t1Cost('$1.70')); // under two hours old, so no download
 age(2.5);
-assert.equal(await run(t1, withFetch(`new Response('{}')`)), t1Cost('$1.70')); // not a price list: keeps the old copy...
+assert.equal(await run(t1, withFetch(`new Response('{}')`, join(app, 'pennies.mjs'))), t1Cost('$1.70')); // not a price list: keeps the old copy...
 assert.equal(await run(t1, online(2000)), t1Cost('$1.70'));                    // ...and tries again two hours later
 age(2.5);
 assert.equal(await run(t1, online(2000)), t1Cost('$3.40'));
+
+// As a plugin, the copy goes to the plugin's data folder and the plugin's own files stay as
+// they were. The prices.json it ships is only for when it has no copy and can't download one.
+const plugin = join(dir, 'plugin'), pluginScript = join(plugin, 'pennies.mjs');
+mkdirSync(plugin);
+copyFileSync(script, pluginScript);
+writeFileSync(join(plugin, 'prices.json'), list(1000));
+assert.equal(await run(t1, online(2000, pluginScript), { PLUGIN_DATA: join(dir, 'data') }), t1Cost('$3.40'));
+assert.ok(existsSync(join(dir, 'data', 'pennies-prices.json')));
+assert.deepEqual(readdirSync(plugin).sort(), ['pennies.mjs', 'prices.json']);
+assert.equal(await run(t1, withFetch(OFFLINE, pluginScript), { PLUGIN_DATA: join(dir, 'data2') }), t1Cost('$1.70'));
 
 // Claude Code
 const claudeLine = (type, fields) => JSON.stringify({ timestamp: '2026-10-22T10:00:00.000Z', type, ...fields });
