@@ -1,0 +1,26 @@
+# Every two hours: rebuilds prices.json from LiteLLM, runs the tests, and pushes it if it changed.
+# Installed scripts download it within two more hours. GitHub pauses scheduled workflows in a repo
+# with no activity for 60 days; turn it back on in the Actions tab.
+name: Update prices
+on:
+  schedule:
+    - cron: '23 */2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node update-prices.mjs
+      - run: node test.mjs
+      - run: |
+          git diff --quiet prices.json && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Update prices from LiteLLM' prices.json
+          git push

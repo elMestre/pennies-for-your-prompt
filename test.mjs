@@ -1,15 +1,37 @@
 // Run: node test.mjs. Feeds pennies.mjs made-up transcripts and checks the messages.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
+// prices.json: every rate pennies.mjs reads is a number, and none is negative.
+const prices = JSON.parse(readFileSync(new URL('prices.json', import.meta.url), 'utf8'));
+const numbers = (name, rates, keys) => keys.forEach((k) => assert.ok(typeof rates[k] === 'number' && rates[k] >= 0, `${name}.${k} is ${rates[k]}`));
+for (const [model, p] of Object.entries({ ...prices.codex, ...prices.claude })) {
+  numbers(model, p, ['input', 'cached', 'output', ...('cacheWrite' in p ? ['cacheWrite'] : [])]);
+  if (p.long) numbers(`${model}.long`, p.long, ['above', 'input', 'cached', 'output', ...('cacheWrite' in p.long ? ['cacheWrite'] : [])]);
+}
+
+// The script runs from a copy next to its own price list, so it never downloads, and the
+// workflow that updates prices.json can't break these tests. Real rates, as of 2026-11-07.
 const dir = mkdtempSync(join(tmpdir(), 'pennies-'));
-const script = fileURLToPath(new URL('pennies.mjs', import.meta.url));
-const run = (hook, args = [], env = {}) => new Promise((resolve, reject) => {
-  const child = execFile(process.execPath, [script, ...args], { env: { ...process.env, ...env } },
+const fixed = join(dir, 'fixed'), script = join(fixed, 'pennies.mjs');
+mkdirSync(fixed);
+copyFileSync(new URL('pennies.mjs', import.meta.url), script);
+writeFileSync(join(fixed, 'prices.json'), JSON.stringify({
+  codex: {
+    'gpt-5.5': { input: 5, cached: 0.5, output: 30, long: { above: 272000, input: 10, cached: 1, output: 45 } },
+    'gpt-5.6-terra': { input: 2, cached: 0.2, cacheWrite: 2.5, output: 12, long: { above: 272000, input: 4, cached: 0.4, cacheWrite: 5, output: 18 } },
+  },
+  claude: {
+    'claude-haiku-5-5': { input: 0.1, cached: 0.01, output: 0.5, long: { above: 100000, input: 0.5, cached: 0.05, output: 2.5 } },
+    'claude-opus-5-5': { input: 4, cached: 0.2, output: 20 },
+    'claude-sonnet-4-5': { input: 3, cached: 0.3, output: 15 },
+  },
+}));
+const run = (hook, args = [script], env = {}) => new Promise((resolve, reject) => {
+  const child = execFile(process.execPath, args, { env: { ...process.env, ...env } },
     (err, out) => (err ? reject(err) : resolve(out && JSON.parse(out).systemMessage)));
   child.stdin.end(JSON.stringify({ session_id: 's1', cwd: dir, hook_event_name: 'Stop', ...hook }));
 });
@@ -38,6 +60,27 @@ writeFileSync(codex, [
 
 assert.equal(await run({ turn_id: 't2', model: 'gpt-5.6-terra', transcript_path: codex }), '$0.342 this response · $0.476 session (without gpt-9) · 400K in (85% cached) · 3.1K out');
 assert.equal(await run({ turn_id: 't3', model: 'gpt-9', transcript_path: codex }), 'no price for gpt-9 · $0.476 session (without gpt-9) · 1K in (0% cached) · 100 out');
+
+// Installed on its own, the script downloads prices.json and keeps the copy for two hours.
+// fetch is swapped before the script loads; the copy only has gpt-5.5, at `output` per 1M.
+const app = join(dir, 'app'), copy = join(app, 'pennies-prices.json');
+mkdirSync(app);
+copyFileSync(script, join(app, 'pennies.mjs'));
+const withFetch = (js) => ['--import', 'data:text/javascript,' + encodeURIComponent(`globalThis.fetch = async () => ${js}`), join(app, 'pennies.mjs')];
+const online = (output) => withFetch(`new Response('${JSON.stringify({ codex: { 'gpt-5.5': { input: 0, cached: 0, output } }, claude: {} })}')`);
+const offline = withFetch(`{ throw new Error('offline'); }`);
+const t1 = { turn_id: 't1', transcript_path: codex };
+const t1Cost = (usd) => `${usd} this response · ${usd} session (without gpt-5.6-terra, gpt-9) · 30K in (50% cached) · 1.7K out`;
+const age = (hours) => { const t = new Date(Date.now() - hours * 36e5); utimesSync(copy, t, t); };
+assert.match(await run(t1, offline), /failed: couldn't download prices from https:.* \(offline\)$/);
+assert.equal(await run(t1, online(1000)), t1Cost('$1.70'));
+age(1.5);
+assert.equal(await run(t1, online(2000)), t1Cost('$1.70')); // under two hours old, so no download
+age(2.5);
+assert.equal(await run(t1, withFetch(`new Response('{}')`)), t1Cost('$1.70')); // not a price list: keeps the old copy...
+assert.equal(await run(t1, online(2000)), t1Cost('$1.70'));                    // ...and tries again two hours later
+age(2.5);
+assert.equal(await run(t1, online(2000)), t1Cost('$3.40'));
 
 // Claude Code
 const claudeLine = (type, fields) => JSON.stringify({ timestamp: '2026-10-22T10:00:00.000Z', type, ...fields });
@@ -87,7 +130,7 @@ writeFileSync(join(projects, 'p/s1.jsonl'), [
 ].join('\n'));
 writeFileSync(join(projects, 'p/s2.jsonl'), at(2, opus('m1', 50_000)));                     // resumed session repeating m1
 writeFileSync(join(projects, 'p/s1/subagents/agent-a.jsonl'), at(1, opus('m3', 25_000))); // $0.50
-await run({ transcript_path: join(projects, 'p/s1.jsonl') }, ['--omarchy'], { HOME: home, XDG_STATE_HOME: '', CLAUDE_CONFIG_DIR: '' });
+await run({ transcript_path: join(projects, 'p/s1.jsonl') }, [script, '--omarchy'], { HOME: home, USERPROFILE: home, XDG_STATE_HOME: '', CLAUDE_CONFIG_DIR: '' }); // Windows reads USERPROFILE
 const panel = JSON.parse(readFileSync(join(usageDir, 'pennies.json'), 'utf8'));
 assert.deepEqual(panel.limits.map((l) => l.title), ['Session · $2.50 of ≈$3', 'Weekly · $4.50 of ≈$14']);
 

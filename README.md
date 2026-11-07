@@ -1,5 +1,7 @@
 # pennies-for-your-prompt
 
+[![Tests](https://github.com/elMestre/pennies-for-your-prompt/actions/workflows/test.yml/badge.svg)](https://github.com/elMestre/pennies-for-your-prompt/actions/workflows/test.yml)
+
 A [Codex](https://github.com/openai/codex) and [Claude Code](https://code.claude.com) hook that tells you what each response cost.
 
 After every answer, you get a line like:
@@ -10,28 +12,30 @@ $0.342 this response · $0.476 session · 400K in (85% cached) · 3.1K out
 
 These are estimates at API list prices: OpenAI's for Codex, Anthropic's for Claude Code. On a ChatGPT or Claude subscription you don't pay per token, so read them as "what this would have cost on the API".
 
-**Status: v0.2, work in progress.** Prices are hardcoded in the script, and it rereads the whole transcript after every response.
+**Status: v0.3, work in progress.** It rereads the whole transcript after every response.
 
 ## Install
 
-You need Node.js.
+You need Node.js 20 or later.
 
 ### Codex
 
 You also need a Codex release from September 2026 or later.
 
-1. Save `pennies.mjs` in your Codex folder.
+1. Save `pennies.mjs` and the price list in your Codex folder.
 
    macOS / Linux:
 
    ```sh
    curl -fsSLo ~/.codex/pennies.mjs https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/pennies.mjs
+   curl -fsSLo ~/.codex/pennies-prices.json https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json
    ```
 
    Windows (PowerShell):
 
    ```powershell
    iwr https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/pennies.mjs -OutFile "$HOME\.codex\pennies.mjs"
+   iwr https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json -OutFile "$HOME\.codex\pennies-prices.json"
    ```
 
 2. Add the hook to `~/.codex/hooks.json` (create the file if it doesn't exist, or merge into the one you have):
@@ -61,18 +65,20 @@ If you set `CODEX_HOME`, use that folder instead of `~/.codex`.
 
 ### Claude Code
 
-1. Save `pennies.mjs` in your Claude folder.
+1. Save `pennies.mjs` and the price list in your Claude folder.
 
    macOS / Linux:
 
    ```sh
    curl -fsSLo ~/.claude/pennies.mjs https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/pennies.mjs
+   curl -fsSLo ~/.claude/pennies-prices.json https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json
    ```
 
    Windows (PowerShell):
 
    ```powershell
    iwr https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/pennies.mjs -OutFile "$HOME\.claude\pennies.mjs"
+   iwr https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json -OutFile "$HOME\.claude\pennies-prices.json"
    ```
 
 2. Add the hook to `~/.claude/settings.json` (merge it into the `hooks` you already have):
@@ -124,16 +130,35 @@ Codex and Claude Code write each session to a transcript file, including the tok
 
 Claude Code runs the hook a moment before it writes the last message to the transcript, so the script waits for it: usually under a tenth of a second, a second at most.
 
-No network, no dependencies, and it writes nothing unless you turn on the Omarchy panel. It's one file, so read it before you install it.
+No dependencies, and its only network request is the price download, at most every two hours (see [Prices](#prices)). Apart from that copy, it writes nothing unless you turn on the Omarchy panel. It's one file, so read it before you install it.
 
 ## Prices
 
-Rates live at the top of `pennies.mjs`, in USD per million tokens:
+Prices are in [`prices.json`](prices.json), in USD per million tokens: `codex` for Codex, `claude` for Claude Code. Each model has `input`, `cached` (cache reads) and `output`. Codex models may add `cacheWrite`; without it, cache writes cost the input price. `long` holds the rates for prompts over `above` input tokens, cache included.
 
-- `PRICES`, for Codex, from [OpenAI's pricing page](https://developers.openai.com/api/docs/pricing) (checked 2026-10-22). Requests over 272K input tokens get long-context rates where the model has them. Not applied: priority, flex and batch tiers, and the 12-hour cache-write rate (the 30-minute rate is used).
-- `CLAUDE_PRICES`, for Claude Code, from [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing) (checked 2026-10-22). Applied: 5-minute and 1-hour cache writes, Haiku 5.5's rates for prompts over 100K tokens, fast mode, US-only inference and web searches.
+On top of that, Claude Code responses pay 1.25x the input price for 5-minute cache writes and 2x for 1-hour ones, 2x for fast mode, 1.1x for US-only inference, and $10 per 1K web searches. Not applied: OpenAI's priority, flex and batch tiers, and its 12-hour cache-write rate (the 30-minute rate is used).
 
-If your model is missing, you'll see `no price for <model>`. Add a line to the table, and please send a pull request.
+### Staying up to date
+
+The install saves the price list next to the script as `pennies-prices.json`. When that copy is two hours old, the script downloads `prices.json` from this repo again, so models released after you installed get a price too. It's a plain download from GitHub, like the install, and sends nothing from your sessions. Only data is downloaded, never code.
+
+If a download fails, the script keeps the copy it has and tries again two hours later. Node doesn't go through proxies on its own, so behind one, run the second install command again to refresh the prices.
+
+To set your own prices and never download anything, put a `prices.json` next to `pennies.mjs`. The script then uses that file as it is.
+
+If your model is missing, you'll see `no price for <model>`. Prices come from LiteLLM, so it gets one within a few hours of LiteLLM adding it. To add it sooner, see below.
+
+### Updating prices.json
+
+`update-prices.mjs` rebuilds `prices.json` from [LiteLLM's price list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json): every OpenAI and Anthropic text model. A [workflow](.github/workflows/prices.yml) runs it every two hours, runs the tests, and pushes `prices.json` to `main` when a price changes. To try it by hand:
+
+```sh
+node update-prices.mjs
+node test.mjs
+git diff prices.json
+```
+
+A model LiteLLM doesn't have can go into `prices.json` by hand; the script keeps it until LiteLLM has it. Whatever reaches `main` is on every install within two hours. LiteLLM's numbers matched every price this repo had taken from [OpenAI's](https://developers.openai.com/api/docs/pricing) and [Anthropic's](https://platform.claude.com/docs/en/about-claude/pricing) pricing pages in October 2026.
 
 ## Limitations
 
@@ -146,6 +171,8 @@ If your model is missing, you'll see `no price for <model>`. Add a line to the t
 ```sh
 node test.mjs
 ```
+
+GitHub runs it on Linux, macOS and Windows, with Node 20 and 24, on every push.
 
 ## License
 

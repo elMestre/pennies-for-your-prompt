@@ -1,63 +1,45 @@
 // pennies-for-your-prompt: Codex and Claude Code Stop hook that shows what each response cost.
-// Reads the transcript the agent already keeps on disk. No network, and it writes
-// nothing except the Omarchy record that --omarchy asks for.
+// Reads the transcript the agent already keeps on disk. Its one network request fetches the
+// price list, at most every two hours, and it writes nothing else except the Omarchy record that --omarchy asks for.
 // SPDX-License-Identifier: MIT-0
 import { readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-// USD per 1M tokens, standard tier, from openai.com/api/pricing on 2026-10-22.
-// Cache writes cost the input price unless listed. `long`: requests with more
-// than 272K input tokens pay 2x on input and 1.5x on output.
-const PRICES = {
-  'gpt-5.6-sol':        { input: 4,    cached: 0.4,   cacheWrite: 5,    output: 20,  long: true },
-  'gpt-5.6-terra':      { input: 2,    cached: 0.2,   cacheWrite: 2.5,  output: 12,  long: true },
-  'gpt-5.6-luna':       { input: 0.2,  cached: 0.02,  cacheWrite: 0.25, output: 1.2, long: true },
-  'gpt-5.5':            { input: 5,    cached: 0.5,   output: 30, long: true },
-  'gpt-5.4':            { input: 2.5,  cached: 0.25,  output: 15, long: true },
-  'gpt-5.4-mini':       { input: 0.75, cached: 0.075, output: 4.5 },
-  'gpt-5.3-codex':      { input: 1.75, cached: 0.175, output: 14 },
-  'gpt-5.2':            { input: 1.75, cached: 0.175, output: 14 },
-  'gpt-5.2-codex':      { input: 1.75, cached: 0.175, output: 14 },
-  'gpt-5.1':            { input: 1.25, cached: 0.125, output: 10 },
-  'gpt-5.1-codex':      { input: 1.25, cached: 0.125, output: 10 },
-  'gpt-5.1-codex-max':  { input: 1.25, cached: 0.125, output: 10 },
-  'gpt-5.1-codex-mini': { input: 0.25, cached: 0.025, output: 2 },
-  'gpt-5':              { input: 1.25, cached: 0.125, output: 10 },
-  'gpt-5-codex':        { input: 1.25, cached: 0.125, output: 10 },
-  'gpt-5-mini':         { input: 0.25, cached: 0.025, output: 2 },
-};
+// USD per 1M tokens, from prices.json in this repo; README (Prices) explains the format.
+// A prices.json next to this script is used as is. Otherwise the script keeps its own copy,
+// pennies-prices.json, and downloads it again when it's two hours old. Only data, never code.
+const PRICES_URL = 'https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json';
+let prices;
 
-// USD per 1M tokens, from platform.claude.com/docs/en/about-claude/pricing on 2026-10-22.
-// Cache writes cost 1.25x input (5-minute) or 2x (1-hour). `long`: rates for
-// prompts over 100K tokens, cache included.
-const CLAUDE_PRICES = {
-  'claude-fable-5-1':  { input: 10,  cached: 0.25, output: 50 },
-  'claude-mythos-5-1': { input: 10,  cached: 0.25, output: 50 },
-  'claude-fable-5':    { input: 10,  cached: 1,    output: 50 },
-  'claude-mythos-5':   { input: 10,  cached: 1,    output: 50 },
-  'claude-opus-5-5':   { input: 4,   cached: 0.2,  output: 20 },
-  'claude-opus-5':     { input: 5,   cached: 0.5,  output: 25 },
-  'claude-opus-4-8':   { input: 5,   cached: 0.5,  output: 25 },
-  'claude-opus-4-7':   { input: 5,   cached: 0.5,  output: 25 },
-  'claude-opus-4-6':   { input: 5,   cached: 0.5,  output: 25 },
-  'claude-opus-4-5':   { input: 5,   cached: 0.5,  output: 25 },
-  'claude-sonnet-5-5': { input: 2,   cached: 0.1,  output: 10 },
-  'claude-sonnet-5':   { input: 2,   cached: 0.2,  output: 10 },
-  'claude-sonnet-4-6': { input: 3,   cached: 0.3,  output: 15 },
-  'claude-sonnet-4-5': { input: 3,   cached: 0.3,  output: 15 },
-  'claude-haiku-5-5':  { input: 0.1, cached: 0.01, output: 0.5, long: { input: 0.5, cached: 0.05, output: 2.5 } },
-  'claude-haiku-4-5':  { input: 1,   cached: 0.1,  output: 5 },
-};
+async function loadPrices() {
+  try { return JSON.parse(readFileSync(new URL('prices.json', import.meta.url), 'utf8')); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+  const copy = new URL('pennies-prices.json', import.meta.url);
+  let text, age = Infinity;
+  try { text = readFileSync(copy, 'utf8'); age = Date.now() - statSync(copy).mtimeMs; } catch {} // first run
+  if (age < 2 * 36e5) return JSON.parse(text); // two hours
+  try {
+    const res = await fetch(PRICES_URL, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const latest = await res.text(), { codex, claude } = JSON.parse(latest);
+    if (!codex || !claude) throw new Error('not a price list');
+    text = latest;
+  } catch (err) {
+    if (!text) throw new Error(`couldn't download prices from ${PRICES_URL} (${err.message})`);
+  }
+  // Saved even when the download failed, so the old copy counts as fresh and the next try is two hours later.
+  const tmp = new URL(`pennies-prices.json.${process.pid}`, import.meta.url); // renamed into place, so no run reads half a file
+  try { writeFileSync(tmp, text); renameSync(tmp, copy); } catch {} // read-only folder: download again next time
+  return JSON.parse(text);
+}
 
 // One Codex model response. input_tokens already includes cached reads and cache writes.
 function codexCost(price, u) {
   const write = u.cache_write_input_tokens ?? 0;
   const fresh = u.input_tokens - u.cached_input_tokens - write;
-  const long = price.long && u.input_tokens > 272_000;
-  const inputSide = fresh * price.input + u.cached_input_tokens * price.cached + write * (price.cacheWrite ?? price.input);
-  return ((long ? 2 : 1) * inputSide + (long ? 1.5 : 1) * u.output_tokens * price.output) / 1e6;
+  const p = u.input_tokens > price.long?.above ? price.long : price;
+  return (fresh * p.input + u.cached_input_tokens * p.cached + write * (p.cacheWrite ?? p.input) + u.output_tokens * p.output) / 1e6;
 }
 
 // One Claude model response. Here input_tokens leaves out cache reads and writes.
@@ -66,7 +48,7 @@ function claudeCost(price, u) {
   const read = u.cache_read_input_tokens ?? 0;
   const write = u.cache_creation_input_tokens ?? 0;
   const write1h = Math.min(u.cache_creation?.ephemeral_1h_input_tokens ?? 0, write);
-  const p = price.long && u.input_tokens + read + write > 100_000 ? price.long : price;
+  const p = u.input_tokens + read + write > price.long?.above ? price.long : price;
   const tokens = u.input_tokens * p.input + read * p.cached + (write - write1h) * 1.25 * p.input + write1h * 2 * p.input + u.output_tokens * p.output;
   const premium = (u.speed === 'fast' ? 2 : 1) * (u.inference_geo === 'us' ? 1.1 : 1);
   return (premium * tokens) / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) * 0.01;
@@ -86,7 +68,7 @@ function codexResponses(lines, hook) {
     } else if (item.type === 'token_usage_record') {
       const model = modelOf.get(p.turn_id) ?? hook.model, u = p.usage;
       responses.push({
-        model, inTurn: p.turn_id === hook.turn_id, cost: PRICES[model] && codexCost(PRICES[model], u),
+        model, inTurn: p.turn_id === hook.turn_id, cost: prices.codex[model] && codexCost(prices.codex[model], u),
         input: u.input_tokens, cached: u.cached_input_tokens, output: u.output_tokens,
       });
     }
@@ -112,7 +94,7 @@ function claudeResponses(lines, hook) {
     const model = m.model.replace(/-\d{8}$/, ''), u = m.usage; // claude-haiku-4-5-20251001
     const read = u.cache_read_input_tokens ?? 0;
     return {
-      id: m.id, time, model, inTurn: p !== undefined && p === hook.prompt_id, cost: CLAUDE_PRICES[model] && claudeCost(CLAUDE_PRICES[model], u),
+      id: m.id, time, model, inTurn: p !== undefined && p === hook.prompt_id, cost: prices.claude[model] && claudeCost(prices.claude[model], u),
       input: u.input_tokens + read + (u.cache_creation_input_tokens ?? 0), cached: read, output: u.output_tokens,
       done: m.stop_reason != null && m.stop_reason !== 'tool_use',
     };
@@ -171,6 +153,7 @@ const count = new Intl.NumberFormat('en', { notation: 'compact', maximumFraction
 try {
   const hook = JSON.parse(readFileSync(0, 'utf8'));
   if (!hook.transcript_path) process.exit(0);
+  prices = await loadPrices();
 
   // Codex sends a turn_id, Claude Code a prompt_id. Rereads the whole transcript; fine up to tens of MB.
   const read = () => (hook.turn_id ? codexResponses : claudeResponses)(readFileSync(hook.transcript_path, 'utf8').split('\n'), hook);
