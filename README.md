@@ -2,39 +2,192 @@
 
 [![Tests](https://github.com/elMestre/pennies-for-your-prompt/actions/workflows/test.yml/badge.svg)](https://github.com/elMestre/pennies-for-your-prompt/actions/workflows/test.yml)
 
-A [Codex](https://github.com/openai/codex) plugin and [Claude Code](https://code.claude.com) mod that tell you what each response cost.
+What each Codex and Claude Code response cost, shown right under it.
 
-After every answer, you get a line like:
-
-```
-$0.342 this response · $0.476 session · 400K in (85% cached) · 3.1K out
-```
-
-These are estimates at API list prices: OpenAI's for Codex, Anthropic's for Claude Code. On a ChatGPT or Claude subscription you don't pay per token, so read them as "what this would have cost on the API".
-
-**Status: v0.3, work in progress.** It rereads the whole transcript after every response.
+<img src="demo.svg" alt="A Claude Code answer, and under it the line pennies adds: $0.227 this response, $0.227 session, 147.4K tokens in, 84% of them cached, 564 out.">
 
 ## Install
 
-The Codex plugin and the hooks need Node.js 20 or later. The Claude Code mod doesn't.
+**Claude Code** 2.1.287 or later. At the prompt of a session:
 
-### Codex
+```
+/plugin install pennies --marketplace elMestre/pennies-for-your-prompt
+```
 
-Tested with Codex 0.167.0. In a terminal:
+Answer `y` to add the marketplace and pick the user scope.
+
+**Codex**, tested with 0.167.0, with Node.js 20 or later. In a terminal:
 
 ```sh
 codex plugin marketplace add elMestre/pennies-for-your-prompt && codex plugin add pennies@pennies-for-your-prompt
 ```
 
-The next time you start Codex, it says the new hook needs review: choose **Review hooks**, check that it runs `node "$PLUGIN_ROOT/pennies.mjs"`, and press `t` to trust it. Codex skips hooks you haven't trusted, and asks again after each update of the plugin. From then on, every answer ends with a line like:
+The next time Codex starts, it asks you to review the new hook: choose **Review hooks**, check that it runs `node "$PLUGIN_ROOT/pennies.mjs"`, and press `t`.
+
+Rather not use plugins? There are [plain hooks](#without-plugins) for both.
+
+## What you get
+
+After every answer, a line like these:
 
 ```
-↳ Hook · $0.342 this response · $0.476 session · 400K in (85% cached) · 3.1K out
+pennies: $0.227 this response · $0.227 session · 147.4K in (84% cached) · 564 out      (Claude Code)
+↳ Hook · $0.342 this response · $0.476 session · 400K in (85% cached) · 3.1K out       (Codex)
 ```
 
-#### The hook, without the plugin
+- **this response**: what the answer cost, tool calls and all.
+- **session**: the total so far.
+- **in / out**: tokens read and written, and the share of the input that came from the prompt cache, which is much cheaper.
 
-You need a Codex release from September 2026 or later.
+And `/pennies`, in Claude Code, for the bigger picture: what Codex and Claude Code cost per model today, this week, last week, this month and last month.
+
+```
+At API list prices, in local time. Weeks start on Monday.
+
+                   Today  This week  Last week  This month  Last month
+Claude Code        $1.20      $3.20      $0.70       $3.40       $5.50
+  claude-opus-5-5  $1.20      $3.20      $0.70       $3.40       $5.50
+Codex              $0.08      $0.08          -       $0.08       $3.00
+  gpt-5.5          $0.08      $0.08          -       $0.08       $3.00
+Total              $1.28      $3.28      $0.70       $3.48       $8.50
+```
+
+## What it counts
+
+The figures are API list prices: OpenAI's for Codex, Anthropic's for Claude Code. On a ChatGPT or Claude subscription you don't pay per token, so read them as "what this would have cost on the API".
+
+**Claude Code.** The mod reads Claude Code's own cost counter, the one `/cost` totals, and shows how much it went up since the previous answer. So everything counts: subagents, background ones too, and the calls that never reach the transcript, like the one WebFetch makes to read a page. The lines add up to `/cost`, and the mod needs no price list.
+
+**Codex.** The plugin prices the token usage Codex writes to its session file, with this repo's [price list](#prices): long prompts, cache writes, and fast mode (OpenAI's priority tier) and flex at their own rates. A subagent runs in a session of its own, so the line leaves it out; the report counts it.
+
+**The report** reads every Claude Code transcript and Codex session since the start of last month, subagents' included, and counts each response once, though resumed and forked sessions repeat some. Claude Code transcripts miss a few calls; when a session ends, Claude Code saves its own total at the end of it, and the report scales that session to match, so ended sessions agree with `/cost`. Claude Code deletes transcripts after 30 days, so the report says when last month is incomplete; to keep them longer, raise `cleanupPeriodDays` in `~/.claude/settings.json`.
+
+Not counted: subscriptions themselves, OpenAI's batch tier, and its 12-hour cache-write rate (the 30-minute one is used).
+
+## Privacy and network
+
+- Nothing from your sessions leaves your machine. pennies reads the files Codex and Claude Code already keep, and shows a line.
+- The only network request is for the price list: `prices.json`, from this repo, which the Codex plugin and the hooks download at most every two hours, and `/pennies` when you run it. Data, never code. The mod's line makes none, and there's no telemetry.
+- The only file it writes is its copy of the price list: in `~/.codex/plugins/data/pennies-pennies-for-your-prompt/` for the Codex plugin, next to the script for the hooks. The report writes nothing.
+- The code is short: [`pennies.mjs`](pennies.mjs) and [`hooks/pennies.ts`](hooks/pennies.ts). Read it before you install it.
+
+## Report from a terminal
+
+`/pennies` runs `node pennies.mjs --report` with the script that comes with the mod. Without the mod:
+
+```sh
+node ~/.codex/plugins/cache/pennies-for-your-prompt/pennies/*/pennies.mjs --report   # the Codex plugin
+node ~/.codex/pennies.mjs --report    # the Codex hook
+node ~/.claude/pennies.mjs --report   # the Claude Code hook
+```
+
+On Windows (PowerShell), the Codex plugin's is:
+
+```powershell
+node (Resolve-Path "$HOME\.codex\plugins\cache\pennies-for-your-prompt\pennies\*\pennies.mjs") --report
+```
+
+It needs Node.js 20 or later, and takes a second or two for hundreds of megabytes of transcripts.
+
+## Uninstall
+
+Claude Code:
+
+```sh
+claude plugin uninstall pennies@pennies-for-your-prompt && claude plugin marketplace remove pennies-for-your-prompt
+```
+
+Codex, then delete `~/.codex/plugins/data/pennies-pennies-for-your-prompt/`:
+
+```sh
+codex plugin remove pennies@pennies-for-your-prompt && codex plugin marketplace remove pennies-for-your-prompt
+```
+
+The hooks: remove the `Stop` hook you added and delete `pennies.mjs` and `pennies-prices.json`.
+
+## FAQ
+
+**Why API prices, if I pay a subscription?** To see what your work is worth: compare plans, budget an API key, or notice which sessions run up the bill.
+
+**Does it slow anything down?** The mod reads a number Claude Code already has. The Codex plugin rereads the session file after each answer, which takes well under a second.
+
+**Why does Codex label the line "Hook"?** Codex marks everything a hook adds that way.
+
+**Why does Codex ask me to review the hook again?** Codex asks before running a hook whose plugin changed, so it asks after each update.
+
+**How current are the prices?** `prices.json` is rebuilt from [LiteLLM](https://github.com/BerriAI/litellm)'s price list every two hours, and installs fetch it every two hours. See [Prices](#prices).
+
+**Windows?** The script is plain Node.js, and the Codex plugin has a Windows command, but it hasn't been tried with Codex on Windows yet. If you do, please say how it went in an issue.
+
+## Troubleshooting
+
+**No line in Claude Code.** Check that `claude --version` is 2.1.287 or later and that `pennies` is enabled in `/plugin`; if you installed it from a shell, start a new session. Mods don't load with `"disableAllHooks": true`, with `--safe-mode` or `--bare`, or where an organization allows only its own mods.
+
+**Two lines in Claude Code.** You still have the hook. Remove it, as in [Coming from the hook](#coming-from-the-hook).
+
+**No line in Codex.** Run `/hooks`: the pennies hook must be trusted. And `node --version` must work, and be 20 or later, in the shell Codex starts.
+
+**`no price yet for <model>`.** See [Missing prices](#missing-prices).
+
+**`couldn't download prices from …`.** There's no copy of the price list yet and the download failed. Behind a proxy, Node.js ignores `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1` is set, which recent versions of Node.js support; set it where Codex starts, or install the hook, which saves the price list with `curl`.
+
+**`/pennies needs Node.js 20 or later`.** The report is the script that comes with the mod; install [Node.js](https://nodejs.org).
+
+## Without plugins
+
+### Claude Code
+
+The hook prices the transcript with this repo's price list instead of reading Claude Code's counter, so it leaves out subagents and calls that never reach the transcript: over 12 real sessions it came out 0 to 13% below `/cost`, 4% in all. It needs Node.js 20 or later.
+
+1. Save `pennies.mjs` and the price list in your Claude folder.
+
+   macOS / Linux:
+
+   ```sh
+   curl -fsSLo ~/.claude/pennies.mjs https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/pennies.mjs
+   curl -fsSLo ~/.claude/pennies-prices.json https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json
+   ```
+
+   Windows (PowerShell):
+
+   ```powershell
+   iwr https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/pennies.mjs -OutFile "$HOME\.claude\pennies.mjs"
+   iwr https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json -OutFile "$HOME\.claude\pennies-prices.json"
+   ```
+
+2. Add the hook to `~/.claude/settings.json` (merge it into the `hooks` you already have):
+
+   ```json
+   {
+     "hooks": {
+       "Stop": [
+         {
+           "hooks": [
+             {
+               "type": "command",
+               "command": "node \"$HOME/.claude/pennies.mjs\"",
+               "timeout": 10
+             }
+           ]
+         }
+       ]
+     }
+   }
+   ```
+
+   The same command works on Windows, where Claude Code runs hooks with Git Bash or PowerShell.
+
+3. Start a new Claude Code session.
+
+Claude Code runs the hook a moment before it writes the last message to the transcript, so the script waits for it: usually under a tenth of a second, a second at most. If you set `CLAUDE_CONFIG_DIR`, use that folder instead of `~/.claude`.
+
+#### Coming from the hook
+
+To move to the mod, remove the hook from `~/.claude/settings.json` (the `Stop` hook whose command is `node "$HOME/.claude/pennies.mjs"`), or you'll get two lines. Then delete `~/.claude/pennies.mjs` and `~/.claude/pennies-prices.json`.
+
+### Codex
+
+You need a Codex release from September 2026 or later, and Node.js 20 or later.
 
 1. Save `pennies.mjs` and the price list in your Codex folder.
 
@@ -77,128 +230,15 @@ You need a Codex release from September 2026 or later.
 
 If you set `CODEX_HOME`, use that folder instead of `~/.codex`.
 
-### Claude Code
-
-You need Claude Code 2.1.287 or later. At the prompt of a Claude Code session:
-
-```
-/plugin install pennies --marketplace elMestre/pennies-for-your-prompt
-```
-
-Answer `y` to add the marketplace, then pick the user scope. From then on, every answer ends with a line like:
-
-```
-pennies: $0.342 this response · $0.476 session · 400K in (85% cached) · 3.1K out
-```
-
-The cost comes from Claude Code's own counter, the one `/cost` totals: how much it went up since the previous answer. So subagents count, background ones too, and so do calls that never reach the transcript, and the lines add up to `/cost`. It needs no price list. The tokens are those of the turn and its subagents.
-
-From a shell, Claude Code 2.1.292 or later: `claude plugin install pennies --marketplace elMestre/pennies-for-your-prompt`.
-
-#### Coming from the hook
-
-If you installed the hook below before, remove it from `~/.claude/settings.json` (the `Stop` hook whose command is `node "$HOME/.claude/pennies.mjs"`), or you'll get two lines. Then delete `~/.claude/pennies.mjs` and `~/.claude/pennies-prices.json`.
-
-#### The hook, without the mod
-
-The hook prices the transcript with this repo's price list instead, so it leaves out subagents and calls that never reach the transcript.
-
-1. Save `pennies.mjs` and the price list in your Claude folder.
-
-   macOS / Linux:
-
-   ```sh
-   curl -fsSLo ~/.claude/pennies.mjs https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/pennies.mjs
-   curl -fsSLo ~/.claude/pennies-prices.json https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json
-   ```
-
-   Windows (PowerShell):
-
-   ```powershell
-   iwr https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/pennies.mjs -OutFile "$HOME\.claude\pennies.mjs"
-   iwr https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json -OutFile "$HOME\.claude\pennies-prices.json"
-   ```
-
-2. Add the hook to `~/.claude/settings.json` (merge it into the `hooks` you already have):
-
-   ```json
-   {
-     "hooks": {
-       "Stop": [
-         {
-           "hooks": [
-             {
-               "type": "command",
-               "command": "node \"$HOME/.claude/pennies.mjs\"",
-               "timeout": 10
-             }
-           ]
-         }
-       ]
-     }
-   }
-   ```
-
-   The same command works on Windows, where Claude Code runs hooks with Git Bash or PowerShell.
-
-3. Start a new Claude Code session.
-
-If you set `CLAUDE_CONFIG_DIR`, use that folder instead of `~/.claude`.
-
-## Report
-
-`/pennies` in Claude Code, with the mod, shows what Codex and Claude Code cost per model today, this week, last week, this month and last month, in local time, at the prices in `prices.json`:
-
-```
-At API list prices, in local time. Weeks start on Monday.
-
-                   Today  This week  Last week  This month  Last month
-Claude Code        $1.20      $3.20      $0.70       $3.40       $5.50
-  claude-opus-5-5  $1.20      $3.20      $0.70       $3.40       $5.50
-Codex              $0.08      $0.08          -       $0.08       $3.00
-  gpt-5.5          $0.08      $0.08          -       $0.08       $3.00
-Total              $1.28      $3.28      $0.70       $3.48       $8.50
-```
-
-From a terminal, it's `node pennies.mjs --report` with the script you installed:
-
-```sh
-node ~/.claude/pennies.mjs --report   # the Claude Code hook
-node ~/.codex/pennies.mjs --report    # the Codex hook
-node ~/.codex/plugins/cache/pennies-for-your-prompt/pennies/*/pennies.mjs --report   # the Codex plugin
-```
-
-On Windows (PowerShell), the Codex plugin's is:
-
-```powershell
-node (Resolve-Path "$HOME\.codex\plugins\cache\pennies-for-your-prompt\pennies\*\pennies.mjs") --report
-```
-
-Both need Node.js 20 or later. The report reads every Claude Code transcript and Codex session since the start of last month, subagents' included, and counts each response once, though resumed and forked sessions repeat some. It takes a second or two for hundreds of megabytes, and writes nothing.
-
-Claude Code deletes transcripts after 30 days, so the report says when last month is incomplete; to keep them longer, raise `cleanupPeriodDays` in `~/.claude/settings.json`. Some calls of Claude Code never reach the transcript. When a session ends, though, Claude Code saves its own count, the one `/cost` totals, at the end of it, and the report scales that session's responses to match. So for ended sessions it agrees with `/cost`; a session still open is priced from its transcript alone.
-
-## How it works
-
-Codex and Claude Code write each session to a transcript file, including the token usage of every model response. When a response ends, they run this hook and pass it the transcript path and the id of the turn (Codex) or prompt (Claude Code). The script adds up that turn's usage, prices it, and hands back a message to display.
-
-Claude Code runs the hook a moment before it writes the last message to the transcript, so the script waits for it: usually under a tenth of a second, a second at most.
-
-No dependencies, and its only network request is the price download, at most every two hours (see [Prices](#prices)). Apart from that copy, it writes nothing. It's one file, so read it before you install it.
-
 ## Prices
 
 Prices are in [`prices.json`](prices.json), in USD per million tokens: `codex` for Codex, `claude` for Claude Code. Each model has `input`, `cached` (cache reads) and `output`. Codex models may add `cacheWrite`; without it, cache writes cost the input price. `long` holds the rates for prompts over `above` input tokens, cache included. `priority` and `flex` hold OpenAI's rates for those tiers, each with its own `long` where there is one.
 
-Codex's fast mode is OpenAI's priority tier. Codex records it, and flex, in the session, so those responses get their tier's rates. A tier OpenAI picks for a model by default isn't recorded, so it gets the standard rates. Not applied: the batch tier and the 12-hour cache-write rate (the 30-minute rate is used).
-
-On top of that, Claude Code responses pay 1.25x the input price for 5-minute cache writes and 2x for 1-hour ones, 2x for fast mode, 1.1x for US-only inference, and $10 per 1K web searches.
+Codex records fast mode and flex in the session, so those responses get their tier's rates; a tier OpenAI picks for a model by default isn't recorded, so it gets the standard rates. Claude Code responses pay 1.25x the input price for 5-minute cache writes and 2x for 1-hour ones, 2x for fast mode, 1.1x for US-only inference, and $10 per 1K web searches.
 
 ### Staying up to date
 
-The hook install saves the price list next to the script as `pennies-prices.json`; the Codex plugin keeps it in its data folder, `~/.codex/plugins/data/`, since Codex reviews a plugin's hook again when the plugin's files change. When that copy is two hours old, the script downloads `prices.json` from this repo again, so models released after you installed get a price too. It's a plain download from GitHub, like the install, and sends nothing from your sessions. Only data is downloaded, never code.
-
-If a download fails, the script keeps the copy it has and tries again two hours later. With no copy yet, a plugin uses the price list it came with. Node doesn't go through proxies on its own, so behind one, the prices are the ones you installed: run the second install command of the hook again, or update the plugin, to refresh them.
+The script keeps a copy of the price list, `pennies-prices.json`. When the copy is two hours old, it downloads `prices.json` from this repo again, so models released after you installed get a price too. It's a plain download from GitHub, like the install, and sends nothing from your sessions. If a download fails, the script keeps the copy it has and tries again two hours later; with no copy yet, a plugin uses the price list it came with.
 
 ### Missing prices
 
@@ -218,9 +258,8 @@ A model LiteLLM doesn't have can go into `prices.json` by hand; the script keeps
 
 ## Limitations
 
-- The hooks don't count subagent work, since subagents keep their own transcripts. The Claude Code mod does.
-- Some Claude Code calls never reach the transcript, such as the one WebFetch makes to read a page, so the hook's line comes out lower than `/cost`. Over 12 real sessions, the transcripts were 0 to 13% below `/cost`, 4% in all. The mod counts them, and the report makes up for them once a session ends.
-- The transcript formats are internal to Codex and Claude Code and may change between releases. The mod API is early access and may change too.
+- The transcript formats are internal to Codex and Claude Code, and the mod API is early access: any of them may change between releases.
+- Codex's line leaves out subagents, and the Claude Code hook's line the calls that never reach the transcript. The mod and the report count them.
 
 ## Test
 
@@ -229,7 +268,7 @@ node test.mjs
 claude plugin test .
 ```
 
-The first tests the hooks, the second the Claude Code mod. GitHub runs `node test.mjs` on Linux, macOS and Windows, with Node 20 and 24, on every push.
+The first tests the script, the second the Claude Code mod. GitHub runs `node test.mjs` on Linux, macOS and Windows, with Node 20 and 24, on every push.
 
 ## License
 

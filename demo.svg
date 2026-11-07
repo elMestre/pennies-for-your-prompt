@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="921" height="305" viewBox="0 0 921 305" role="img" aria-label="A Claude Code answer, and under it the line pennies adds: $0.227 this response, $0.227 session, 147.4K tokens in, 84% cached, 564 out">
+<rect width="921" height="305" rx="10" fill="#161616"/>
+<circle cx="22" cy="22" r="6" fill="#ff5f57"/>
+<circle cx="42" cy="22" r="6" fill="#febc2e"/>
+<circle cx="62" cy="22" r="6" fill="#28c840"/>
+<rect x="18" y="37" width="379" height="21" fill="#3a3a3a"/>
+<rect x="15" y="246" width="714" height="24" rx="5" fill="none" stroke="#e8a33d" stroke-width="1.5"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Adwaita Mono', monospace" font-size="14" xml:space="preserve">
+<text x="22" y="52"><tspan fill="#949494">❯ </tspan><tspan fill="#ffffff">In one sentence: what does pennies.mjs do?</tspan></text>
+<text x="22" y="94"><tspan fill="#949494">  Searched for </tspan><tspan fill="#d0d0d0" font-weight="bold">1</tspan><tspan fill="#949494"> pattern, ran </tspan><tspan fill="#d0d0d0" font-weight="bold">2</tspan><tspan fill="#949494"> shell commands</tspan></text>
+<text x="22" y="136"><tspan fill="#ffffff">● </tspan><tspan fill="#afd7ff">pennies.mjs</tspan><tspan fill="#d0d0d0"> is a Stop hook for Claude Code and Codex: after each response it reads the transcript the</tspan></text>
+<text x="22" y="157"><tspan fill="#d0d0d0">  agent already keeps on disk, works out the cost in USD from the token usage and a price list it caches</tspan></text>
+<text x="22" y="178"><tspan fill="#d0d0d0">  and refreshes every two hours, and shows that cost as a </tspan><tspan fill="#afd7ff">systemMessage</tspan><tspan fill="#d0d0d0">. Run with </tspan><tspan fill="#afd7ff">--report</tspan><tspan fill="#d0d0d0">, it lists</tspan></text>
+<text x="22" y="199"><tspan fill="#d0d0d0">  cost per model for today, this week, last week and this month.</tspan></text>
+<text x="22" y="241"><tspan fill="#949494">✻ Crunched for 7s · done 3:05 PM</tspan></text>
+<text x="22" y="262"><tspan fill="#949494">● pennies: $0.227 this response · $0.227 session · 147.4K in (84% cached) · 564 out</tspan></text>
+</g>
+</svg>
