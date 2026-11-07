@@ -15,6 +15,13 @@ import { fileURLToPath } from 'node:url';
 // falls back to the prices.json the plugin ships when it has no copy and can't download one.
 const PRICES_URL = 'https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json';
 const MISSING = 'github.com/elMestre/pennies-for-your-prompt#missing-prices'; // what to do about a model with no price
+const VERSION = '1.0.0'; // also in .claude-plugin/plugin.json, .codex-plugin/plugin.json and CHANGELOG.md
+// prices.json names the latest release, so an install that never gets new code still hears of it.
+const outdated = () => {
+  const [a, b] = [prices.latest ?? VERSION, VERSION].map((v) => String(v).split('.').map(Number));
+  const i = a.findIndex((n, j) => n !== b[j]);
+  return i >= 0 && a[i] > b[i];
+};
 const here = fileURLToPath(new URL('.', import.meta.url));
 let prices;
 
@@ -175,6 +182,7 @@ function report() {
   const out = cells.map((row) => row.map((c, i) => (i ? c.padStart(widths[i]) : c.padEnd(widths[0]))).join('  ').trimEnd());
 
   const notes = [...unpriced].map(([model, n]) => `No price yet for ${model} (${n} response${n > 1 ? 's' : ''}), so it's left out: see ${MISSING}`);
+  if (outdated()) notes.push(`pennies ${prices.latest} is out: see github.com/elMestre/pennies-for-your-prompt#updating`);
   let days = 30; // Claude Code deletes older transcripts
   try { days = JSON.parse(readFileSync(join(claudeHome, 'settings.json'), 'utf8')).cleanupPeriodDays ?? days; } catch {}
   const kept = Date.now() - days * 864e5, short = periods.filter(([, start]) => start < kept).map(([name]) => name);
@@ -187,7 +195,9 @@ function report() {
 const usd = (x) => '$' + x.toFixed(x < 1 ? 3 : 2);
 const count = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format;
 
-if (process.argv[2] === '--report') {
+if (process.argv[2] === '--version') {
+  process.stdout.write(`pennies-for-your-prompt ${VERSION}\n`);
+} else if (process.argv[2] === '--report') {
   try {
     prices = await loadPrices({ save: false }); // run by hand, maybe from inside a plugin's folder, which must stay as installed
     process.stdout.write(report() + '\n');
@@ -235,6 +245,7 @@ if (process.argv[2] === '--report') {
       `${usd(session)} session` + (unpriced.size ? ` (without ${[...unpriced].join(', ')})` : ''),
       `${count(turn.input)} in (${cachedPct}% cached)`,
       `${count(turn.output)} out`,
+      ...(outdated() ? [`pennies ${prices.latest} is out`] : []),
     ].join(' · ');
   }
   if (msg) process.stdout.write(JSON.stringify({ systemMessage: msg }));

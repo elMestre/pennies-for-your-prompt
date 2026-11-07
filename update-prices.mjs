@@ -59,4 +59,6 @@ if (jumps.length && !process.argv.includes('--accept')) {
 
 // One model per line, so a price change is a one-line diff. JSON.stringify leaves out undefined fields.
 const lines = (models) => Object.keys(models).sort().map((m) => `    ${JSON.stringify(m)}: ${JSON.stringify(models[m]).replace(/[:,]/g, '$& ')}`).join(',\n');
-writeFileSync(file, `{\n  "codex": {\n${lines(prices.codex)}\n  },\n  "claude": {\n${lines(prices.claude)}\n  }\n}\n`);
+// "latest" names the newest release of pennies.mjs, for the installs that never get new code.
+const latest = prices.latest ? `  "latest": ${JSON.stringify(prices.latest)},\n` : '';
+writeFileSync(file, `{\n${latest}  "codex": {\n${lines(prices.codex)}\n  },\n  "claude": {\n${lines(prices.claude)}\n  }\n}\n`);

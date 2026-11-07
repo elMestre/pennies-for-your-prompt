@@ -89,6 +89,14 @@ node (Resolve-Path "$HOME\.codex\plugins\cache\pennies-for-your-prompt\pennies\*
 
 It needs Node.js 20 or later, and takes a second or two for hundreds of megabytes of transcripts.
 
+## Updating
+
+**Claude Code**: `claude plugin update pennies@pennies-for-your-prompt`, then start a new session. To have it update by itself, run `/plugin`, open **Marketplaces**, pick `pennies-for-your-prompt` and choose **Enable auto-update**.
+
+**Codex** updates the plugin by itself when it starts, and then asks you to review the hook again.
+
+**The hooks** never update their own code, only their prices. When the line says `pennies <version> is out`, run the install commands again. `node pennies.mjs --version` says which version you have, and [CHANGELOG.md](CHANGELOG.md) what changed.
+
 ## Uninstall
 
 Claude Code:

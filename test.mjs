@@ -137,6 +137,25 @@ setTimeout(() => appendFileSync(claude, answer('m4', 'claude-opus-5-5', 'end_tur
 assert.equal(await late, '$0.093 this response · $0.186 session · 190K in (89% cached) · 1.1K out');
 assert.equal(await run({ prompt_id: 'p1', transcript_path: claude }), '$0.094 this response · $0.186 session · 61K in (82% cached) · 800 out');
 
+// Versions: --version, both plugin manifests and the changelog's newest entry agree. When
+// prices.json names a newer release, the line says so; installs by hand never get new code.
+const version = await new Promise((resolve) => execFile(process.execPath, [script, '--version'], (err, out) => resolve(out.trim().split(' ')[1])));
+for (const manifest of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json']) {
+  assert.equal(JSON.parse(readFileSync(new URL(manifest, import.meta.url), 'utf8')).version, version, manifest);
+}
+assert.equal(readFileSync(new URL('CHANGELOG.md', import.meta.url), 'utf8').match(/^## (\d+\.\d+\.\d+)/m)[1], version);
+const latest = (release) => {
+  const folder = join(dir, `latest-${release}`);
+  mkdirSync(folder);
+  copyFileSync(script, join(folder, 'pennies.mjs'));
+  writeFileSync(join(folder, 'prices.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(fixed, 'prices.json'), 'utf8')), latest: release }));
+  return withFetch(OFFLINE, join(folder, 'pennies.mjs'));
+};
+const t2 = { turn_id: 't2', model: 'gpt-5.6-terra', transcript_path: codex }, t2Line = '$0.342 this response · $0.476 session (without gpt-9) · 400K in (85% cached) · 3.1K out';
+const next = version.replace(/\d+$/, (patch) => +patch + 1);
+assert.equal(await run(t2, latest(next)), `${t2Line} · pennies ${next} is out`);
+assert.equal(await run(t2, latest('0.9.9')), t2Line);
+
 // --report: every transcript of both tools, subagents included, each response once, in local
 // time. The clock is fixed at Saturday 7 November 2026, 14:00 in Madrid.
 const rep = join(dir, 'rep'), repScript = join(rep, 'pennies.mjs'); // a fresh copy, to see that the report writes nothing
@@ -196,7 +215,7 @@ assert.deepEqual(readdirSync(rep).sort(), ['pennies.mjs', 'prices.json']);
 const up = join(dir, 'update'), upScript = join(up, 'update-prices.mjs');
 mkdirSync(up);
 copyFileSync(new URL('update-prices.mjs', import.meta.url), upScript);
-writeFileSync(join(up, 'prices.json'), JSON.stringify({ codex: { 'gpt-x': { input: 1, cached: 0.1, output: 8 } }, claude: {} }));
+writeFileSync(join(up, 'prices.json'), JSON.stringify({ latest: '1.2.3', codex: { 'gpt-x': { input: 1, cached: 0.1, output: 8 } }, claude: {} }));
 const update = (input, ...flags) => {
   writeFileSync(join(up, 'litellm.json'), JSON.stringify({ 'gpt-x': {
     litellm_provider: 'openai', mode: 'responses', input_cost_per_token: input / 1e6, cache_read_input_token_cost: 1e-7, output_cost_per_token: 8e-6,
@@ -206,6 +225,7 @@ const update = (input, ...flags) => {
     (err, out, stderr) => resolve({ err: err && stderr, gptX: JSON.parse(readFileSync(join(up, 'prices.json'), 'utf8')).codex['gpt-x'] })));
 };
 assert.deepEqual(await update(2), { err: null, gptX: { input: 2, cached: 0.1, output: 8, priority: { input: 4, cached: 0.2, output: 16 } } });
+assert.equal(JSON.parse(readFileSync(join(up, 'prices.json'), 'utf8')).latest, '1.2.3'); // it keeps the release it names
 const jump = await update(20);
 assert.match(jump.err, /moved more than 5x.*\ngpt-x\.input: 2 -> 20\ngpt-x\.priority\.input: 4 -> 40\n$/s);
 assert.equal(jump.gptX.input, 2);
