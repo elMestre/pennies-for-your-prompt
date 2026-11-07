@@ -1,0 +1,13 @@
+{
+  "name": "pennies-for-your-prompt",
+  "description": "pennies: what each Claude Code response cost, at API prices",
+  "owner": {
+    "name": "elMestre"
+  },
+  "plugins": [
+    {
+      "name": "pennies",
+      "source": "./"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "pennies",
+  "version": "0.4.0",
+  "description": "Shows what each Claude Code response cost, at API prices",
+  "author": { "name": "elMestre" },
+  "homepage": "https://github.com/elMestre/pennies-for-your-prompt",
+  "license": "MIT-0"
+}

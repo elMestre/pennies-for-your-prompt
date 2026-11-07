@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/elMestre/pennies-for-your-prompt/actions/workflows/test.yml/badge.svg)](https://github.com/elMestre/pennies-for-your-prompt/actions/workflows/test.yml)
 
-A [Codex](https://github.com/openai/codex) and [Claude Code](https://code.claude.com) hook that tells you what each response cost.
+A [Codex](https://github.com/openai/codex) hook and [Claude Code](https://code.claude.com) mod that tell you what each response cost.
 
 After every answer, you get a line like:
 
@@ -16,7 +16,7 @@ These are estimates at API list prices: OpenAI's for Codex, Anthropic's for Clau
 
 ## Install
 
-You need Node.js 20 or later.
+The hooks need Node.js 20 or later. The Claude Code mod doesn't.
 
 ### Codex
 
@@ -65,6 +65,30 @@ If you set `CODEX_HOME`, use that folder instead of `~/.codex`.
 
 ### Claude Code
 
+You need Claude Code 2.1.287 or later. At the prompt of a Claude Code session:
+
+```
+/plugin install pennies --marketplace elMestre/pennies-for-your-prompt
+```
+
+Answer `y` to add the marketplace, then pick the user scope. From then on, every answer ends with a line like:
+
+```
+pennies: $0.342 this response · $0.476 session · 400K in (85% cached) · 3.1K out
+```
+
+The cost comes from Claude Code's own counter, the one `/cost` totals: how much it went up since the previous answer. So subagents count, background ones too, and so do calls that never reach the transcript, and the lines add up to `/cost`. It needs no price list. The tokens are those of the turn and its subagents.
+
+From a shell, Claude Code 2.1.292 or later: `claude plugin install pennies --marketplace elMestre/pennies-for-your-prompt`.
+
+#### Coming from the hook
+
+If you installed the hook below before, remove it from `~/.claude/settings.json` (the `Stop` hook whose command is `node "$HOME/.claude/pennies.mjs"`), or you'll get two lines. Then delete `~/.claude/pennies.mjs` and `~/.claude/pennies-prices.json`, unless the Omarchy panel hook still uses them.
+
+#### The hook, without the mod
+
+The hook prices the transcript with this repo's price list instead, so it leaves out subagents and calls that never reach the transcript.
+
 1. Save `pennies.mjs` and the price list in your Claude folder.
 
    macOS / Linux:
@@ -109,7 +133,7 @@ If you set `CLAUDE_CONFIG_DIR`, use that folder instead of `~/.claude`.
 
 ### Omarchy panel (optional)
 
-On [Omarchy](https://omarchy.org), the Agents panel shows how much of your Claude plan's 5-hour session and week you have used. pennies can put a price on both. Add a second hook next to the first one in `~/.claude/settings.json`:
+On [Omarchy](https://omarchy.org), the Agents panel shows how much of your Claude plan's 5-hour session and week you have used. pennies can put a price on both, with the mod or with the hook. Save the two files of step 1 of the hook, then add this to the `Stop` hooks in `~/.claude/settings.json`:
 
 ```json
 {
@@ -162,17 +186,18 @@ A model LiteLLM doesn't have can go into `prices.json` by hand; the script keeps
 
 ## Limitations
 
-- Subagent work isn't counted; subagents keep their own transcripts.
-- Some Claude Code calls never reach the transcript, such as the one WebFetch makes to read a page, so `/cost` can come out slightly higher.
-- The transcript formats are internal to Codex and Claude Code and may change between releases.
+- The hooks don't count subagent work, since subagents keep their own transcripts. The Claude Code mod does.
+- Some Claude Code calls never reach the transcript, such as the one WebFetch makes to read a page, so with the hook `/cost` can come out slightly higher. The mod counts them.
+- The transcript formats are internal to Codex and Claude Code and may change between releases. The mod API is early access and may change too.
 
 ## Test
 
 ```sh
 node test.mjs
+claude plugin test .
 ```
 
-GitHub runs it on Linux, macOS and Windows, with Node 20 and 24, on every push.
+The first tests the hooks, the second the Claude Code mod. GitHub runs `node test.mjs` on Linux, macOS and Windows, with Node 20 and 24, on every push.
 
 ## License
 
