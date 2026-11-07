@@ -1,8 +1,9 @@
 {
   "name": "pennies-for-your-prompt",
-  "description": "pennies: what each Claude Code response cost, at API prices",
+  "description": "pennies: what each Codex and Claude Code response cost, right under it",
   "owner": {
-    "name": "elMestre"
+    "name": "Carlos Mestre Cebrián",
+    "url": "https://github.com/elMestre"
   },
   "plugins": [
     {

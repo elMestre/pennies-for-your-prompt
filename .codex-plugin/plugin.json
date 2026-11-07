@@ -1,7 +1,17 @@
 {
   "name": "pennies",
   "version": "1.0.0",
-  "description": "Shows what each Codex response cost, at API prices",
+  "description": "Shows what each Codex response cost, right under it",
+  "repository": "https://github.com/elMestre/pennies-for-your-prompt",
+  "license": "MIT-0",
+  "interface": {
+    "displayName": "Pennies for your prompt",
+    "shortDescription": "What each Codex response cost, right under it",
+    "developerName": "Carlos Mestre Cebrián",
+    "category": "Productivity",
+    "websiteURL": "https://github.com/elMestre/pennies-for-your-prompt",
+    "composerIcon": "./assets/icon.svg"
+  },
   "hooks": {
     "hooks": {
       "Stop": [
