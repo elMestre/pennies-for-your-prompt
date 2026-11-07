@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 // folder, $PLUGIN_DATA, since Codex reviews a plugin's hooks again when its files change, and
 // falls back to the prices.json the plugin ships when it has no copy and can't download one.
 const PRICES_URL = 'https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json';
+const MISSING = 'github.com/elMestre/pennies-for-your-prompt#missing-prices'; // what to do about a model with no price
 const here = fileURLToPath(new URL('.', import.meta.url));
 let prices;
 
@@ -59,20 +60,24 @@ function claudeCost(price, u) {
 }
 
 // Codex: one token_usage_record line per response; the model comes from the turn's turn_context.
+// Its settings events say when it runs in fast mode, OpenAI's priority tier, or in flex.
 function codexResponses(lines, hook) {
   const modelOf = new Map(); // turn_id -> model
   const responses = [];
+  let tier;
   for (const line of lines) {
-    if (!line.includes('"type":"turn_context"') && !line.includes('"type":"token_usage_record"')) continue;
+    if (!line.includes('"type":"turn_context"') && !line.includes('"type":"token_usage_record"') && !line.includes('"type":"thread_settings_applied"')) continue;
     let item;
     try { item = JSON.parse(line); } catch { continue; } // a line Codex is still writing
     const p = item.payload;
-    if (item.type === 'turn_context') {
+    if (p.type === 'thread_settings_applied') {
+      tier = { fast: 'priority', priority: 'priority', flex: 'flex' }[p.thread_settings?.service_tier];
+    } else if (item.type === 'turn_context') {
       if (p.turn_id) modelOf.set(p.turn_id, p.model);
     } else if (item.type === 'token_usage_record') {
-      const model = modelOf.get(p.turn_id) ?? hook.model, u = p.usage;
+      const model = modelOf.get(p.turn_id) ?? hook.model, u = p.usage, price = prices.codex[model];
       responses.push({
-        id: p.response_id, time: Date.parse(item.timestamp), model, inTurn: p.turn_id === hook.turn_id, cost: prices.codex[model] && codexCost(prices.codex[model], u),
+        id: p.response_id, time: Date.parse(item.timestamp), model, inTurn: p.turn_id === hook.turn_id, cost: price && codexCost(price[tier] ?? price, u),
         input: u.input_tokens, cached: u.cached_input_tokens, output: u.output_tokens,
       });
     }
@@ -106,9 +111,9 @@ function claudeResponses(lines, hook) {
 }
 
 // --report: what Codex and Claude Code cost per model today, this week (from Monday), last week,
-// this month and last month, in local time, at the prices of the line after each answer. Each
-// response counts once, however many transcripts repeat it (resumed and forked sessions do), and
-// subagents count: their transcripts sit in the same folders.
+// this month and last month, in local time, at the prices of the hook's line. Each response counts
+// once, however many transcripts repeat it (resumed and forked sessions do), and subagents count:
+// their transcripts sit in the same folders.
 function report() {
   const now = new Date(), y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
   const day = (month, date) => new Date(y, month, date).getTime(); // local midnight; day 0 is the month before's last
@@ -122,7 +127,10 @@ function report() {
   const claudeHome = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
   const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex');
 
-  const responses = new Map(); // tool and response id -> response
+  // A session of Claude Code that has ended keeps the cost /cost totals as its last line, a
+  // cost-state. That one counts the calls that never reach the transcript too, so the session's
+  // responses are scaled up to it. Subagents' transcripts sit in a folder named after the session.
+  const sessions = new Map(); // tool and session -> { responses, saved }
   for (const [tool, folder, parse] of [
     ['Claude Code', join(claudeHome, 'projects'), claudeResponses],
     ['Codex', join(codexHome, 'sessions'), codexResponses],
@@ -133,8 +141,17 @@ function report() {
     for (const name of names) {
       const file = join(folder, name);
       if (!name.endsWith('.jsonl') || statSync(file).mtimeMs < from) continue; // transcripts only grow
-      for (const r of parse(readFileSync(file, 'utf8').split('\n'), {})) if (r.time >= from) responses.set(`${tool} ${r.id}`, { ...r, tool });
+      const lines = readFileSync(file, 'utf8').split('\n'), key = `${tool} ${name.split(/[\\/]/).slice(0, 2).join('/').replace(/\.jsonl$/, '')}`;
+      const session = sessions.get(key) ?? sessions.set(key, { responses: [] }).get(key);
+      session.responses.push(...parse(lines, {}).map((r) => ({ ...r, tool })));
+      const last = lines.findLast((l) => l.trim());
+      if (last?.includes('"type":"cost-state"')) try { session.saved = JSON.parse(last).totalCostUSD; } catch {}
     }
+  }
+  const responses = new Map(); // tool and response id -> response
+  for (const { responses: list, saved } of sessions.values()) {
+    const priced = list.reduce((sum, r) => sum + (r.cost ?? 0), 0), scale = saved > priced && priced > 0 ? saved / priced : 1;
+    for (const r of list) if (r.time >= from) responses.set(`${r.tool} ${r.id}`, { ...r, cost: r.cost && r.cost * scale });
   }
 
   const rows = new Map(), unpriced = new Map(); // tool -> model -> cost per period; model -> responses
@@ -157,7 +174,7 @@ function report() {
   const widths = cells[0].map((_, i) => Math.max(...cells.map((row) => row[i].length)));
   const out = cells.map((row) => row.map((c, i) => (i ? c.padStart(widths[i]) : c.padEnd(widths[0]))).join('  ').trimEnd());
 
-  const notes = [...unpriced].map(([model, n]) => `No price for ${model} (${n} response${n > 1 ? 's' : ''}), so it's left out.`);
+  const notes = [...unpriced].map(([model, n]) => `No price yet for ${model} (${n} response${n > 1 ? 's' : ''}), so it's left out: see ${MISSING}`);
   let days = 30; // Claude Code deletes older transcripts
   try { days = JSON.parse(readFileSync(join(claudeHome, 'settings.json'), 'utf8')).cleanupPeriodDays ?? days; } catch {}
   const kept = Date.now() - days * 864e5, short = periods.filter(([, start]) => start < kept).map(([name]) => name);
@@ -214,7 +231,7 @@ if (process.argv[2] === '--report') {
   } else if (turn.found) {
     const cachedPct = turn.input ? Math.round((100 * turn.cached) / turn.input) : 0;
     msg = [
-      unpriced.has(turn.model) ? `no price for ${turn.model}` : `${usd(turn.cost)} this response`,
+      unpriced.has(turn.model) ? `no price yet for ${turn.model}, see ${MISSING}` : `${usd(turn.cost)} this response`,
       `${usd(session)} session` + (unpriced.size ? ` (without ${[...unpriced].join(', ')})` : ''),
       `${count(turn.input)} in (${cachedPct}% cached)`,
       `${count(turn.output)} out`,

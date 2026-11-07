@@ -10,7 +10,9 @@ const prices = JSON.parse(readFileSync(new URL('prices.json', import.meta.url), 
 const numbers = (name, rates, keys) => keys.forEach((k) => assert.ok(typeof rates[k] === 'number' && rates[k] >= 0, `${name}.${k} is ${rates[k]}`));
 for (const [model, p] of Object.entries({ ...prices.codex, ...prices.claude })) {
   numbers(model, p, ['input', 'cached', 'output', ...('cacheWrite' in p ? ['cacheWrite'] : [])]);
-  if (p.long) numbers(`${model}.long`, p.long, ['above', 'input', 'cached', 'output', ...('cacheWrite' in p.long ? ['cacheWrite'] : [])]);
+  for (const [name, rates] of [['long', p.long], ['priority', p.priority], ['flex', p.flex], ['priority.long', p.priority?.long], ['flex.long', p.flex?.long]]) {
+    if (rates) numbers(`${model}.${name}`, rates, [...(name.endsWith('long') ? ['above'] : []), 'input', 'cached', 'output', ...('cacheWrite' in rates ? ['cacheWrite'] : [])]);
+  }
 }
 
 // The script runs offline from a copy next to its own price list, so it falls back to that
@@ -22,7 +24,8 @@ mkdirSync(fixed);
 copyFileSync(new URL('pennies.mjs', import.meta.url), script);
 writeFileSync(join(fixed, 'prices.json'), JSON.stringify({
   codex: {
-    'gpt-5.5': { input: 5, cached: 0.5, output: 30, long: { above: 272000, input: 10, cached: 1, output: 45 } },
+    'gpt-5.5': { input: 5, cached: 0.5, output: 30, long: { above: 272000, input: 10, cached: 1, output: 45 },
+      priority: { input: 12.5, cached: 1.25, output: 75 }, flex: { input: 2.5, cached: 0.25, output: 15 } },
     'gpt-5.6-terra': { input: 2, cached: 0.2, cacheWrite: 2.5, output: 12, long: { above: 272000, input: 4, cached: 0.4, cacheWrite: 5, output: 18 } },
   },
   claude: {
@@ -62,7 +65,18 @@ writeFileSync(codex, [
 ].join('\n'));
 
 assert.equal(await run({ turn_id: 't2', model: 'gpt-5.6-terra', transcript_path: codex }), '$0.342 this response · $0.476 session (without gpt-9) · 400K in (85% cached) · 3.1K out');
-assert.equal(await run({ turn_id: 't3', model: 'gpt-9', transcript_path: codex }), 'no price for gpt-9 · $0.476 session (without gpt-9) · 1K in (0% cached) · 100 out');
+assert.equal(await run({ turn_id: 't3', model: 'gpt-9', transcript_path: codex }), 'no price yet for gpt-9, see github.com/elMestre/pennies-for-your-prompt#missing-prices · $0.476 session (without gpt-9) · 1K in (0% cached) · 100 out');
+
+// Codex's fast mode is OpenAI's priority tier; Codex records it, and flex, in its settings events.
+const tiers = join(dir, 'tiers.jsonl');
+const settings = (service_tier) => line('event_msg', { type: 'thread_settings_applied', thread_settings: { model: 'gpt-5.5', service_tier } });
+writeFileSync(tiers, [
+  line('turn_context', { turn_id: 't1', model: 'gpt-5.5' }),
+  settings('fast'), record('t1', usage(10_000, 0, 0, 1_000)), // $0.20 at priority rates
+  settings('flex'), record('t1', usage(10_000, 0, 0, 1_000)), // $0.04 at flex rates
+  settings(), record('t1', usage(10_000, 0, 0, 1_000)),       // $0.08 at standard rates
+].join('\n'));
+assert.equal(await run({ turn_id: 't1', model: 'gpt-5.5', transcript_path: tiers }), '$0.320 this response · $0.320 session · 30K in (0% cached) · 3K out');
 
 // Installed on its own, the script downloads prices.json and keeps the copy for two hours.
 // The list it downloads only has gpt-5.5, at `output` per 1M.
@@ -150,6 +164,10 @@ writeFileSync(join(projects, 'p/s1.jsonl'), [
   opus('x1', '2026-11-07T11:00+01:00', 10, 'claude-x'), // no price
 ].join('\n'));
 writeFileSync(join(projects, 'p/s2.jsonl'), opus('m1', '2026-11-07T10:00+01:00', 50_000));                  // a resumed session repeats m1
+writeFileSync(join(projects, 'p/s3.jsonl'), [ // an ended session: its cost-state counts calls the transcript doesn't have
+  opus('m9', '2026-11-07T12:00+01:00', 100_000), // $2.00 here, $2.50 by Claude Code's own count
+  JSON.stringify({ type: 'cost-state', sessionId: 's3', totalCostUSD: 2.5 }),
+].join('\n') + '\n');
 writeFileSync(join(projects, 'p/s1/subagents/agent-a.jsonl'), opus('m6', '2026-11-07T11:30+01:00', 5_000)); // $0.10 today
 const rollout = (turn_id, local, response_id, u) => [line('turn_context', { turn_id, model: 'gpt-5.5' }),
   when(local, line('token_usage_record', { turn_id, response_id, usage: u }))].join('\n');
@@ -160,18 +178,38 @@ const table = (await report({ CLAUDE_CONFIG_DIR: join(homes, 'claude'), CODEX_HO
 assert.deepEqual(table.map((row) => row.trim().split(/\s{2,}/)), [
   ['At API list prices, in local time. Weeks start on Monday.'], [''],
   ['Today', 'This week', 'Last week', 'This month', 'Last month'],
-  ['Claude Code', '$1.20', '$3.20', '$0.70', '$3.40', '$5.50'],
-  ['claude-opus-5-5', '$1.20', '$3.20', '$0.70', '$3.40', '$5.50'],
+  ['Claude Code', '$3.70', '$5.70', '$0.70', '$5.90', '$5.50'],
+  ['claude-opus-5-5', '$3.70', '$5.70', '$0.70', '$5.90', '$5.50'],
   ['Codex', '$0.08', '$0.08', '-', '$0.08', '$3.00'],
   ['gpt-5.5', '$0.08', '$0.08', '-', '$0.08', '$3.00'],
-  ['Total', '$1.28', '$3.28', '$0.70', '$3.48', '$8.50'],
+  ['Total', '$3.78', '$5.78', '$0.70', '$5.98', '$8.50'],
   [''],
-  ["No price for claude-x (1 response), so it's left out."],
+  ["No price yet for claude-x (1 response), so it's left out: see github.com/elMestre/pennies-for-your-prompt#missing-prices"],
   ["Claude Code deletes transcripts after 30 days, so Last month may lack Claude Code responses from before Oct 8, 2026. To keep them longer, raise cleanupPeriodDays in Claude Code's settings.json."],
   [''],
 ]);
 assert.equal(new Set(table.slice(2, 8).map((row) => row.length)).size, 1); // the columns line up
 assert.deepEqual(readdirSync(rep).sort(), ['pennies.mjs', 'prices.json']);
+
+// update-prices.mjs, here with LiteLLM's list from a file: it rebuilds each model's entry, priority
+// and flex rates included, and won't write a rate that moves more than 5x unless told to.
+const up = join(dir, 'update'), upScript = join(up, 'update-prices.mjs');
+mkdirSync(up);
+copyFileSync(new URL('update-prices.mjs', import.meta.url), upScript);
+writeFileSync(join(up, 'prices.json'), JSON.stringify({ codex: { 'gpt-x': { input: 1, cached: 0.1, output: 8 } }, claude: {} }));
+const update = (input, ...flags) => {
+  writeFileSync(join(up, 'litellm.json'), JSON.stringify({ 'gpt-x': {
+    litellm_provider: 'openai', mode: 'responses', input_cost_per_token: input / 1e6, cache_read_input_token_cost: 1e-7, output_cost_per_token: 8e-6,
+    input_cost_per_token_priority: (2 * input) / 1e6, cache_read_input_token_cost_priority: 2e-7, output_cost_per_token_priority: 16e-6,
+  } }));
+  return new Promise((resolve) => execFile(process.execPath, [upScript, join(up, 'litellm.json'), ...flags],
+    (err, out, stderr) => resolve({ err: err && stderr, gptX: JSON.parse(readFileSync(join(up, 'prices.json'), 'utf8')).codex['gpt-x'] })));
+};
+assert.deepEqual(await update(2), { err: null, gptX: { input: 2, cached: 0.1, output: 8, priority: { input: 4, cached: 0.2, output: 16 } } });
+const jump = await update(20);
+assert.match(jump.err, /moved more than 5x.*\ngpt-x\.input: 2 -> 20\ngpt-x\.priority\.input: 4 -> 40\n$/s);
+assert.equal(jump.gptX.input, 2);
+assert.equal((await update(20, '--accept')).gptX.input, 20);
 
 rmSync(dir, { recursive: true });
 console.log('ok');

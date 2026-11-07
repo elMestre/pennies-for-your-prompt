@@ -176,7 +176,7 @@ node (Resolve-Path "$HOME\.codex\plugins\cache\pennies-for-your-prompt\pennies\*
 
 Both need Node.js 20 or later. The report reads every Claude Code transcript and Codex session since the start of last month, subagents' included, and counts each response once, though resumed and forked sessions repeat some. It takes a second or two for hundreds of megabytes, and writes nothing.
 
-Claude Code deletes transcripts after 30 days, so the report says when last month is incomplete; to keep them longer, raise `cleanupPeriodDays` in `~/.claude/settings.json`. Unlike the mod's line, the report prices transcripts, so it leaves out the few calls that never reach them.
+Claude Code deletes transcripts after 30 days, so the report says when last month is incomplete; to keep them longer, raise `cleanupPeriodDays` in `~/.claude/settings.json`. Some calls of Claude Code never reach the transcript. When a session ends, though, Claude Code saves its own count, the one `/cost` totals, at the end of it, and the report scales that session's responses to match. So for ended sessions it agrees with `/cost`; a session still open is priced from its transcript alone.
 
 ## How it works
 
@@ -188,9 +188,11 @@ No dependencies, and its only network request is the price download, at most eve
 
 ## Prices
 
-Prices are in [`prices.json`](prices.json), in USD per million tokens: `codex` for Codex, `claude` for Claude Code. Each model has `input`, `cached` (cache reads) and `output`. Codex models may add `cacheWrite`; without it, cache writes cost the input price. `long` holds the rates for prompts over `above` input tokens, cache included.
+Prices are in [`prices.json`](prices.json), in USD per million tokens: `codex` for Codex, `claude` for Claude Code. Each model has `input`, `cached` (cache reads) and `output`. Codex models may add `cacheWrite`; without it, cache writes cost the input price. `long` holds the rates for prompts over `above` input tokens, cache included. `priority` and `flex` hold OpenAI's rates for those tiers, each with its own `long` where there is one.
 
-On top of that, Claude Code responses pay 1.25x the input price for 5-minute cache writes and 2x for 1-hour ones, 2x for fast mode, 1.1x for US-only inference, and $10 per 1K web searches. Not applied: OpenAI's priority, flex and batch tiers, and its 12-hour cache-write rate (the 30-minute rate is used).
+Codex's fast mode is OpenAI's priority tier. Codex records it, and flex, in the session, so those responses get their tier's rates. A tier OpenAI picks for a model by default isn't recorded, so it gets the standard rates. Not applied: the batch tier and the 12-hour cache-write rate (the 30-minute rate is used).
+
+On top of that, Claude Code responses pay 1.25x the input price for 5-minute cache writes and 2x for 1-hour ones, 2x for fast mode, 1.1x for US-only inference, and $10 per 1K web searches.
 
 ### Staying up to date
 
@@ -198,7 +200,9 @@ The hook install saves the price list next to the script as `pennies-prices.json
 
 If a download fails, the script keeps the copy it has and tries again two hours later. With no copy yet, a plugin uses the price list it came with. Node doesn't go through proxies on its own, so behind one, the prices are the ones you installed: run the second install command of the hook again, or update the plugin, to refresh them.
 
-If your model is missing, you'll see `no price for <model>`. Prices come from LiteLLM, so it gets one within a few hours of LiteLLM adding it. To add it sooner, see below.
+### Missing prices
+
+A model with no price shows `no price yet for <model>`, and the report leaves it out. Prices come from LiteLLM: a new model gets one here within two hours of LiteLLM adding it, and every install within two more, with nothing to do on your side. If it's been longer than a day, [open an issue](https://github.com/elMestre/pennies-for-your-prompt/issues) with the model's name.
 
 ### Updating prices.json
 
@@ -210,12 +214,12 @@ node test.mjs
 git diff prices.json
 ```
 
-A model LiteLLM doesn't have can go into `prices.json` by hand; the script keeps it until LiteLLM has it. Whatever reaches `main` is on every install within two hours. LiteLLM's numbers matched every price this repo had taken from [OpenAI's](https://developers.openai.com/api/docs/pricing) and [Anthropic's](https://platform.claude.com/docs/en/about-claude/pricing) pricing pages in October 2026.
+A model LiteLLM doesn't have can go into `prices.json` by hand; the script keeps it until LiteLLM has it. Whatever reaches `main` is on every install within two hours, so a rate that moves more than 5x at once, likelier a mistake in LiteLLM than a new price, stops the script and the workflow fails instead; `node update-prices.mjs --accept` writes it anyway. LiteLLM's numbers matched every price this repo had taken from [OpenAI's](https://developers.openai.com/api/docs/pricing) and [Anthropic's](https://platform.claude.com/docs/en/about-claude/pricing) pricing pages in October 2026.
 
 ## Limitations
 
 - The hooks don't count subagent work, since subagents keep their own transcripts. The Claude Code mod does.
-- Some Claude Code calls never reach the transcript, such as the one WebFetch makes to read a page, so with the hook `/cost` can come out slightly higher. The mod counts them.
+- Some Claude Code calls never reach the transcript, such as the one WebFetch makes to read a page, so the hook's line comes out lower than `/cost`. Over 12 real sessions, the transcripts were 0 to 13% below `/cost`, 4% in all. The mod counts them, and the report makes up for them once a session ends.
 - The transcript formats are internal to Codex and Claude Code and may change between releases. The mod API is early access and may change too.
 
 ## Test

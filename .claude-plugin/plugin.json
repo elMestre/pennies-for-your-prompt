@@ -1,6 +1,6 @@
 {
   "name": "pennies",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Shows what each Claude Code response cost, at API prices",
   "author": { "name": "elMestre" },
   "homepage": "https://github.com/elMestre/pennies-for-your-prompt",
