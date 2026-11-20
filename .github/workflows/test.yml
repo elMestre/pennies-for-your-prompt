@@ -4,7 +4,8 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Private repos pay for minutes, macOS at 10x and Windows at 2x, so only Linux until the repo is public.
+        os: ${{ fromJSON(github.event.repository.private && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
         node: [20, 24]
     runs-on: ${{ matrix.os }}
     steps:
