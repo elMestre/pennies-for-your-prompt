@@ -1,4 +1,5 @@
 {
+  "latest": "1.0.0",
   "codex": {
     "chat-latest": {"input": 5, "cached": 0.5, "output": 30},
     "computer-use-preview": {"input": 3, "cached": 3, "output": 12},
