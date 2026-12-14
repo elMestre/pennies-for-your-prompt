@@ -24,7 +24,7 @@ codex plugin marketplace add elMestre/pennies-for-your-prompt && codex plugin ad
 
 The next time Codex starts, it asks you to review the new hook: choose **Review hooks**, check that it runs `node "$PLUGIN_ROOT/pennies.mjs"`, and press `t`.
 
-**Antigravity** (`agy`, Antigravity 2.0 or Antigravity IDE), with Node.js 20 or later. In a terminal:
+**Antigravity**, the `agy` CLI, tested with 1.5.30, with Node.js 20 or later. In a terminal:
 
 ```sh
 agy plugin install https://github.com/elMestre/pennies-for-your-prompt
@@ -39,13 +39,14 @@ After every answer, a line like these:
 ```
 pennies: $0.227 this response · $0.227 session · 147.4K in (84% cached) · 564 out      (Claude Code)
 ↳ Hook · $0.342 this response · $0.476 session · 400K in (85% cached) · 3.1K out       (Codex)
+$0.060 this response · $0.060 session · 22K in (45% cached) · 1.5K out                (Antigravity)
 ```
 
 - **this response**: what the answer cost, tool calls and all.
 - **session**: the total so far.
 - **in / out**: tokens read and written, and the share of the input that came from the prompt cache, which is much cheaper.
 
-And `/pennies`, in Claude Code, for the bigger picture: what Codex and Claude Code cost per model today, this week, last week, this month and last month.
+And `/pennies`, in Claude Code, for the bigger picture: what Codex, Claude Code and Antigravity cost per model today, this week, last week, this month and last month.
 
 ```
 At API list prices, in local time. Weeks start on Monday.
@@ -60,7 +61,7 @@ Total              $1.28      $3.28      $0.70       $3.48       $8.50
 
 ## What it counts
 
-The figures are API list prices: OpenAI's for Codex, Anthropic's for Claude Code. On a ChatGPT or Claude subscription you don't pay per token, so read them as "what this would have cost on the API".
+The figures are API list prices: OpenAI's for Codex, Anthropic's for Claude Code, and for Antigravity those of the model it used. On a ChatGPT, Claude or Google subscription you don't pay per token, so read them as "what this would have cost on the API".
 
 **Claude Code.** The mod reads Claude Code's own cost counter, the one `/cost` totals, and shows how much it went up since the previous answer. So everything counts: subagents, background ones too, and the calls that never reach the transcript, like the one WebFetch makes to read a page. The lines add up to `/cost`, and the mod needs no price list.
 
@@ -74,9 +75,9 @@ Not counted: subscriptions themselves, OpenAI's batch tier, and its 12-hour cach
 
 ## Privacy and network
 
-- Nothing from your sessions leaves your machine. pennies reads the files Codex and Claude Code already keep, and shows a line.
-- The only network request is for the price list: `prices.json`, from this repo, which the Codex plugin and the hooks download at most every two hours, and `/pennies` when you run it. Data, never code. The mod's line makes none, and there's no telemetry.
-- The only file it writes is its copy of the price list: in `~/.codex/plugins/data/pennies-pennies-for-your-prompt/` for the Codex plugin, next to the script for the hooks. The report writes nothing.
+- Nothing from your sessions leaves your machine. pennies reads the files Codex, Claude Code and Antigravity already keep, and shows a line.
+- The only network request is for the price list: `prices.json`, from this repo, which the Codex and Antigravity plugins and the hooks download at most every two hours, and `/pennies` when you run it. Data, never code. The mod's line makes none, and there's no telemetry.
+- The only file it writes is its copy of the price list: in `~/.codex/plugins/data/pennies-pennies-for-your-prompt/` for the Codex plugin, `~/.gemini/antigravity-cli/plugin_data/pennies/` for the Antigravity plugin, next to the script for the hooks. The report writes nothing.
 - The code is short: [`pennies.mjs`](pennies.mjs) and [`hooks/pennies.ts`](hooks/pennies.ts). Read it before you install it.
 
 ## Report from a terminal
@@ -87,6 +88,8 @@ Not counted: subscriptions themselves, OpenAI's batch tier, and its 12-hour cach
 node ~/.codex/plugins/cache/pennies-for-your-prompt/pennies/*/pennies.mjs --report   # the Codex plugin
 node ~/.codex/pennies.mjs --report    # the Codex hook
 node ~/.claude/pennies.mjs --report   # the Claude Code hook
+node ~/.gemini/config/plugins/pennies/pennies.mjs --report   # the Antigravity plugin
+node ~/.gemini/config/pennies.mjs --report   # the Antigravity hook
 ```
 
 On Windows (PowerShell), the Codex plugin's is:
@@ -102,6 +105,8 @@ It needs Node.js 20 or later, and takes a second or two for hundreds of megabyte
 **Claude Code**: `claude plugin update pennies@pennies-for-your-prompt`, then start a new session. To have it update by itself, run `/plugin`, open **Marketplaces**, pick `pennies-for-your-prompt` and choose **Enable auto-update**.
 
 **Codex** updates the plugin by itself when it starts, and then asks you to review the hook again.
+
+**Antigravity**: run the install command again; it replaces the installed copy. `agy plugin list` shows the version.
 
 **The hooks** never update their own code, only their prices. When the line says `pennies <version> is out`, run the install commands again. `node pennies.mjs --version` says which version you have, and [CHANGELOG.md](CHANGELOG.md) what changed.
 
@@ -297,7 +302,7 @@ A model with no price shows `no price yet for <model>`, and the report leaves it
 
 ### Updating prices.json
 
-`update-prices.mjs` rebuilds `prices.json` from [LiteLLM's price list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json): every OpenAI and Anthropic text model. A [workflow](.github/workflows/prices.yml) runs it every two hours, runs the tests, and pushes `prices.json` to `main` when a price changes. To try it by hand:
+`update-prices.mjs` rebuilds `prices.json` from [LiteLLM's price list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json): every OpenAI, Anthropic and Gemini text model. A [workflow](.github/workflows/prices.yml) runs it every two hours, runs the tests, and pushes `prices.json` to `main` when a price changes. To try it by hand:
 
 ```sh
 node update-prices.mjs
@@ -309,7 +314,7 @@ A model LiteLLM doesn't have can go into `prices.json` by hand; the script keeps
 
 ## Limitations
 
-- The transcript formats are internal to Codex and Claude Code, and the mod API is early access: any of them may change between releases.
+- The transcript formats are internal to Codex, Claude Code and Antigravity, and the mod API is early access: any of them may change between releases.
 - Codex's line leaves out subagents, and the Claude Code hook's line the calls that never reach the transcript. The mod and the report count them.
 
 ## Test
@@ -331,4 +336,4 @@ The first tests the script, the second the Claude Code mod. GitHub runs `node te
 
 ---
 
-Not affiliated with or endorsed by OpenAI or Anthropic. Codex is a trademark of OpenAI; Claude is a trademark of Anthropic.
+Not affiliated with or endorsed by OpenAI, Anthropic or Google. Codex is a trademark of OpenAI; Claude is a trademark of Anthropic; Antigravity and Gemini are trademarks of Google.

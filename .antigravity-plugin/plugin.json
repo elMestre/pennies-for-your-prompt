@@ -1,6 +1,7 @@
 {
   "name": "pennies",
   "version": "1.0.0",
+  "license": "MIT-0",
   "description": "Shows what each Antigravity response cost, right under it",
   "author": {
     "name": "Carlos Mestre Cebrián",

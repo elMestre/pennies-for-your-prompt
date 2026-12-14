@@ -1,6 +1,6 @@
 {
   "name": "pennies-for-your-prompt",
-  "description": "pennies: what each Codex and Claude Code response cost, right under it",
+  "description": "pennies: what each Codex, Claude Code and Antigravity response cost, right under it",
   "owner": {
     "name": "Carlos Mestre Cebrián",
     "url": "https://github.com/elMestre"

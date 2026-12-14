@@ -14,7 +14,7 @@ export const register: Register = on => {
   let tokens = none() // since then, every turn's: the main loop's and its subagents'
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'pennies', description: 'What Codex and Claude Code cost today, this week and this month', immediate: true })
+    await $.command.register({ name: 'pennies', description: 'What Codex, Claude Code and Antigravity cost today, this week and this month', immediate: true })
     return next(e)
   })
 
