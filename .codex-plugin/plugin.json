@@ -23,7 +23,7 @@
     "brandColor": "#B23A34",
     "composerIcon": "./assets/icon.svg",
     "logo": "./assets/icon.png",
-    "screenshots": ["./demo.svg"]
+    "screenshots": ["./demo-codex.svg"]
   },
   "hooks": {
     "hooks": {
