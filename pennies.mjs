@@ -28,25 +28,27 @@ let prices;
 async function loadPrices({ save = true } = {}) {
   const folder = process.env.PLUGIN_DATA || here, copy = join(folder, 'pennies-prices.json');
   const bundled = () => { try { return JSON.parse(readFileSync(join(here, 'prices.json'), 'utf8')); } catch {} };
-  const mergeBundled = (data) => {
-    const b = bundled();
-    if (!b) return data;
+  const mergePrices = (previous, data) => {
+    if (!previous) return data;
     return {
       ...data,
-      codex: { ...b.codex, ...data.codex },
-      claude: { ...b.claude, ...data.claude },
-      ...(b.gemini || data.gemini ? { gemini: { ...b.gemini, ...data.gemini } } : {}),
+      codex: { ...previous.codex, ...data.codex },
+      claude: { ...previous.claude, ...data.claude },
+      ...(previous.gemini || data.gemini ? { gemini: { ...previous.gemini, ...data.gemini } } : {}),
     };
   };
+  const mergeBundled = (data) => mergePrices(bundled(), data);
   let text, age = Infinity;
   try { text = readFileSync(copy, 'utf8'); age = Date.now() - statSync(copy).mtimeMs; } catch {} // first run
   if (age < 2 * 36e5) return mergeBundled(JSON.parse(text)); // two hours
   try {
     const res = await fetch(PRICES_URL, { signal: AbortSignal.timeout(3000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const latest = await res.text(), { codex, claude } = JSON.parse(latest);
-    if (!codex || !claude) throw new Error('not a price list');
-    text = latest;
+    const latest = await res.text(), data = JSON.parse(latest);
+    if (!data?.codex || !data.claude) throw new Error('not a price list');
+    let previous;
+    try { previous = JSON.parse(text); } catch {} // missing or damaged copy
+    text = previous ? JSON.stringify(mergePrices(previous, data)) : latest;
   } catch (err) {
     try { text ??= readFileSync(join(here, 'prices.json'), 'utf8'); } catch {} // the list a plugin ships
     if (!text) throw new Error(`couldn't download prices from ${PRICES_URL} (${err.message})`);

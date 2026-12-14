@@ -101,8 +101,16 @@ assert.equal(await run(t1, online(2000)), t1Cost('$1.70')); // under two hours o
 age(2.5);
 assert.equal(await run(t1, withFetch(`new Response('{}')`, join(app, 'pennies.mjs'))), t1Cost('$1.70')); // not a price list: keeps the old copy...
 assert.equal(await run(t1, online(2000)), t1Cost('$1.70'));                    // ...and tries again two hours later
+// A refresh replaces each model it includes and keeps rates for omitted models.
+const cached = JSON.parse(readFileSync(copy, 'utf8'));
+cached.codex['gpt-cached-only'] = { input: 8, cached: 0.4, output: 40 };
+cached.claude['claude-cached-only'] = { input: 4, cached: 0.2, output: 20 };
+cached.gemini = { 'gemini-cached-only': { input: 3, cached: 0.15, output: 15 } };
+writeFileSync(copy, JSON.stringify(cached));
 age(2.5);
 assert.equal(await run(t1, online(2000)), t1Cost('$3.40'));
+cached.codex['gpt-5.5'].output = 2000;
+assert.deepEqual(JSON.parse(readFileSync(copy, 'utf8')), cached);
 
 // As a plugin, the copy goes to the plugin's data folder and the plugin's own files stay as
 // they were. The prices.json it ships is only for when it has no copy and can't download one.

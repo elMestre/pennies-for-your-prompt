@@ -289,7 +289,7 @@ Codex records fast mode and flex in the session, so those responses get their ti
 
 ### Staying up to date
 
-The script keeps a copy of the price list, `pennies-prices.json`. When the copy is two hours old, it downloads `prices.json` from this repo again, so models released after you installed get a price too. It's a plain download from GitHub, like the install, and sends nothing from your sessions. If a download fails, the script keeps the copy it has and tries again two hours later; with no copy yet, a plugin uses the price list it came with.
+The script keeps a copy of the price list, `pennies-prices.json`. When the copy is two hours old, it downloads `prices.json` from this repo again, so models released after you installed get a price too. It's a plain download from GitHub, like the install, and sends nothing from your sessions. New rates replace cached rates for the same model. If a download omits a model, the script keeps its last known rates. If a download fails, the script keeps the copy it has and tries again two hours later; with no copy yet, a plugin uses the price list it came with.
 
 ### Missing prices
 
