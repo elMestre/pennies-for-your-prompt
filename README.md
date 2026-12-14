@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/elMestre/pennies-for-your-prompt/actions/workflows/test.yml/badge.svg)](https://github.com/elMestre/pennies-for-your-prompt/actions/workflows/test.yml)
 
-What each Codex and Claude Code response cost, shown right under it.
+What each Codex, Claude Code and Antigravity response cost, shown right under it.
 
 <img src="demo.svg" alt="A Claude Code answer, and under it the line pennies adds: $0.227 this response, $0.227 session, 147.4K tokens in, 84% of them cached, 564 out.">
 
@@ -24,7 +24,13 @@ codex plugin marketplace add elMestre/pennies-for-your-prompt && codex plugin ad
 
 The next time Codex starts, it asks you to review the new hook: choose **Review hooks**, check that it runs `node "$PLUGIN_ROOT/pennies.mjs"`, and press `t`.
 
-Rather not use plugins? There are [plain hooks](#without-plugins) for both.
+**Antigravity** (`agy`, Antigravity 2.0 or Antigravity IDE), with Node.js 20 or later. In a terminal:
+
+```sh
+agy plugin install https://github.com/elMestre/pennies-for-your-prompt
+```
+
+Rather not use plugins? There are [plain hooks](#without-plugins) for all three.
 
 ## What you get
 
@@ -60,7 +66,9 @@ The figures are API list prices: OpenAI's for Codex, Anthropic's for Claude Code
 
 **Codex.** The plugin prices the token usage Codex writes to its session file, with this repo's [price list](#prices): long prompts, cache writes, and fast mode (OpenAI's priority tier) and flex at their own rates. A subagent runs in a session of its own, so the line leaves it out; the report counts it.
 
-**The report** reads every Claude Code transcript and Codex session since the start of last month, subagents' included, and counts each response once, though resumed and forked sessions repeat some. Claude Code transcripts miss a few calls; when a session ends, Claude Code saves its own total at the end of it, and the report scales that session to match, so ended sessions agree with `/cost`. Claude Code deletes transcripts after 30 days, so the report says when last month is incomplete; to keep them longer, raise `cleanupPeriodDays` in `~/.claude/settings.json`.
+**Antigravity.** The plugin runs as a `PostInvocation` hook, prices the token usage Antigravity writes to `transcript.jsonl` with this repo's [price list](#prices) (Gemini, Claude and OpenAI models, long prompts included), and renders the line inline under the final answer of each turn without sending it to the model. Subagents run in their own sessions, so the line leaves them out; the report counts them.
+
+**The report** reads every Antigravity, Claude Code and Codex transcript since the start of last month, subagents' included, and counts each response once, though resumed and forked sessions repeat some. Claude Code transcripts miss a few calls; when a session ends, Claude Code saves its own total at the end of it, and the report scales that session to match, so ended sessions agree with `/cost`. Claude Code deletes transcripts after 30 days, so the report says when last month is incomplete; to keep them longer, raise `cleanupPeriodDays` in `~/.claude/settings.json`.
 
 Not counted: subscriptions themselves, OpenAI's batch tier, and its 12-hour cache-write rate (the 30-minute one is used).
 
@@ -111,7 +119,13 @@ Codex, then delete `~/.codex/plugins/data/pennies-pennies-for-your-prompt/`:
 codex plugin remove pennies@pennies-for-your-prompt && codex plugin marketplace remove pennies-for-your-prompt
 ```
 
-The hooks: remove the `Stop` hook you added and delete `pennies.mjs` and `pennies-prices.json`.
+Antigravity:
+
+```sh
+agy plugin uninstall pennies
+```
+
+The hooks: remove the hook you added and delete `pennies.mjs` and `pennies-prices.json`.
 
 ## FAQ
 
@@ -238,9 +252,38 @@ You need a Codex release from September 2026 or later, and Node.js 20 or later.
 
 If you set `CODEX_HOME`, use that folder instead of `~/.codex`.
 
+### Antigravity
+
+You need Node.js 20 or later.
+
+1. Save `pennies.mjs` and the price list in your Antigravity config folder:
+
+   ```sh
+   curl -fsSLo ~/.gemini/config/pennies.mjs https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/pennies.mjs
+   curl -fsSLo ~/.gemini/config/pennies-prices.json https://raw.githubusercontent.com/elMestre/pennies-for-your-prompt/main/prices.json
+   ```
+
+2. Add the hook to `~/.gemini/config/hooks.json` (create the file if it doesn't exist, or merge into the one you have):
+
+   ```json
+   {
+     "pennies": {
+       "PostInvocation": [
+         {
+           "type": "command",
+           "command": "node ./pennies.mjs",
+           "timeout": 10
+         }
+       ]
+     }
+   }
+   ```
+
+3. Start a new Antigravity session.
+
 ## Prices
 
-Prices are in [`prices.json`](prices.json), in USD per million tokens: `codex` for Codex, `claude` for Claude Code. Each model has `input`, `cached` (cache reads) and `output`. Codex models may add `cacheWrite`; without it, cache writes cost the input price. `long` holds the rates for prompts over `above` input tokens, cache included. `priority` and `flex` hold OpenAI's rates for those tiers, each with its own `long` where there is one.
+Prices are in [`prices.json`](prices.json), in USD per million tokens: `codex` for Codex, `claude` for Claude Code, `gemini` for Gemini models in Antigravity. Each model has `input`, `cached` (cache reads) and `output`. Codex models may add `cacheWrite`; without it, cache writes cost the input price. `long` holds the rates for prompts over `above` input tokens, cache included. `priority` and `flex` hold OpenAI's rates for those tiers, each with its own `long` where there is one.
 
 Codex records fast mode and flex in the session, so those responses get their tier's rates; a tier OpenAI picks for a model by default isn't recorded, so it gets the standard rates. Claude Code responses pay 1.25x the input price for 5-minute cache writes and 2x for 1-hour ones, 2x for fast mode, 1.1x for US-only inference, and $10 per 1K web searches.
 

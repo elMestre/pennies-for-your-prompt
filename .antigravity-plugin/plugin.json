@@ -1,0 +1,12 @@
+{
+  "name": "pennies",
+  "version": "1.0.0",
+  "description": "Shows what each Antigravity response cost, right under it",
+  "author": {
+    "name": "Carlos Mestre Cebrián",
+    "url": "https://github.com/elMestre"
+  },
+  "homepage": "https://github.com/elMestre/pennies-for-your-prompt",
+  "repository": "https://github.com/elMestre/pennies-for-your-prompt",
+  "logo": "assets/icon.png"
+}

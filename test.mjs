@@ -8,7 +8,7 @@ import { join } from 'node:path';
 // prices.json: every rate pennies.mjs reads is a number, and none is negative.
 const prices = JSON.parse(readFileSync(new URL('prices.json', import.meta.url), 'utf8'));
 const numbers = (name, rates, keys) => keys.forEach((k) => assert.ok(typeof rates[k] === 'number' && rates[k] >= 0, `${name}.${k} is ${rates[k]}`));
-for (const [model, p] of Object.entries({ ...prices.codex, ...prices.claude })) {
+for (const [model, p] of Object.entries({ ...prices.codex, ...prices.claude, ...prices.gemini })) {
   numbers(model, p, ['input', 'cached', 'output', ...('cacheWrite' in p ? ['cacheWrite'] : [])]);
   for (const [name, rates] of [['long', p.long], ['priority', p.priority], ['flex', p.flex], ['priority.long', p.priority?.long], ['flex.long', p.flex?.long]]) {
     if (rates) numbers(`${model}.${name}`, rates, [...(name.endsWith('long') ? ['above'] : []), 'input', 'cached', 'output', ...('cacheWrite' in rates ? ['cacheWrite'] : [])]);
@@ -32,6 +32,11 @@ writeFileSync(join(fixed, 'prices.json'), JSON.stringify({
     'claude-haiku-5-5': { input: 0.1, cached: 0.01, output: 0.5, long: { above: 100000, input: 0.5, cached: 0.05, output: 2.5 } },
     'claude-opus-5-5': { input: 4, cached: 0.2, output: 20 },
     'claude-sonnet-4-5': { input: 3, cached: 0.3, output: 15 },
+  },
+  gemini: {
+    'gemini-3.1-pro-preview': { input: 2, cached: 0.2, output: 12, long: { above: 200000, input: 4, cached: 0.4, output: 18 } },
+    'gemini-4-hydrogen': { input: 1.5, cached: 0.075, output: 7.5 },
+    'gemini-4-neon': { input: 3, cached: 0.15, output: 15 },
   },
 }));
 const withFetch = (js, file = script) => ['--import', 'data:text/javascript,' + encodeURIComponent(`globalThis.fetch = async () => ${js}`), file];
@@ -137,10 +142,43 @@ setTimeout(() => appendFileSync(claude, answer('m4', 'claude-opus-5-5', 'end_tur
 assert.equal(await late, '$0.093 this response · $0.186 session · 190K in (89% cached) · 1.1K out');
 assert.equal(await run({ prompt_id: 'p1', transcript_path: claude }), '$0.094 this response · $0.186 session · 61K in (82% cached) · 800 out');
 
-// Versions: --version, both plugin manifests and the changelog's newest entry agree. When
+// Antigravity: PostInvocation fires after every model call and uses injectSteps/user_markdown.
+const runAgy = (hook, args = withFetch(OFFLINE), env = {}) => new Promise((resolve, reject) => {
+  const child = execFile(process.execPath, args, { env: { ...process.env, PLUGIN_DATA: '', ...env } },
+    (err, out) => (err ? reject(err) : resolve(out && JSON.parse(out))));
+  child.stdin.end(JSON.stringify({ conversationId: 'c1', rootConversationId: 'c1', cwd: dir, hookEventName: 'PostInvocation', ...hook }));
+});
+const agyStep = (step_index, type, fields = {}) => JSON.stringify({ step_index, type, status: 'DONE', created_at: '2026-10-22T10:00:00Z', ...fields });
+const agy = join(dir, 'transcript.jsonl');
+writeFileSync(agy, [
+  agyStep(0, 'USER_INPUT', { source: 'USER_EXPLICIT', content: 'hi' }),
+  agyStep(1, 'PLANNER_RESPONSE', { model: 'gemini-4-neon-high', input_tokens: 10_000, cache_read_tokens: 0, output_tokens: 1_000, tool_calls: [{ name: 'read_file' }] }), // $0.045
+  agyStep(2, 'GENERIC', { content: 'file' }),
+].join('\n') + '\n');
+// Mid-turn (last step has tool_calls): emits {} and injects nothing.
+assert.deepEqual(await runAgy({ transcriptPath: agy, initialNumSteps: 1 }), {});
+// Subagent (rootConversationId !== conversationId): emits {} and injects nothing.
+assert.deepEqual(await runAgy({ transcriptPath: agy, conversationId: 'sub1', rootConversationId: 'c1', initialNumSteps: 1 }), {});
+// Late flush of the turn's final response: waits until step >= initialNumSteps appears.
+const agyLate = runAgy({ transcriptPath: agy, initialNumSteps: 3 });
+setTimeout(() => appendFileSync(agy, agyStep(3, 'PLANNER_RESPONSE', { model: 'gemini-4-neon-xhigh', input_tokens: 2_000, cache_read_tokens: 10_000, output_tokens: 500, content: 'done' }) + '\n'), 150); // $0.015
+assert.deepEqual(await agyLate, {
+  injectSteps: [{ systemMessage: { systemMessage: '', metadata: { user_markdown: '$0.060 this response · $0.060 session · 22K in (45% cached) · 1.5K out' } } }],
+});
+// Second turn: tiered suffix, Claude model in Antigravity, and long-context (>200K) rates.
+appendFileSync(agy, [
+  agyStep(4, 'USER_INPUT', { source: 'USER_EXPLICIT', content: 'next' }),
+  agyStep(5, 'PLANNER_RESPONSE', { model: 'gemini-4-hydrogen-tiered-high', input_tokens: 10_000, cache_read_tokens: 100_000, output_tokens: 2_000, tool_calls: [{ name: 'run_command' }] }), // $0.0375
+  agyStep(6, 'PLANNER_RESPONSE', { model: 'gemini-3.1-pro-preview-high', input_tokens: 50_000, cache_read_tokens: 200_000, output_tokens: 1_000, tool_calls: [{ name: 'read_file' }] }), // $0.298 (>200K)
+  agyStep(7, 'PLANNER_RESPONSE', { model: 'claude-opus-5-5-high', input_tokens: 5_000, cache_read_tokens: 10_000, output_tokens: 500, content: 'all set' }), // $0.032
+].join('\n') + '\n');
+assert.equal((await runAgy({ transcriptPath: agy, initialNumSteps: 7 })).injectSteps[0].systemMessage.metadata.user_markdown,
+  '$0.367 this response · $0.427 session · 375K in (83% cached) · 3.5K out');
+
+// Versions: --version, all plugin manifests and the changelog's newest entry agree. When
 // prices.json names a newer release, the line says so; installs by hand never get new code.
 const version = await new Promise((resolve) => execFile(process.execPath, [script, '--version'], (err, out) => resolve(out.trim().split(' ')[1])));
-for (const manifest of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json']) {
+for (const manifest of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.antigravity-plugin/plugin.json']) {
   assert.equal(JSON.parse(readFileSync(new URL(manifest, import.meta.url), 'utf8')).version, version, manifest);
 }
 assert.equal(readFileSync(new URL('CHANGELOG.md', import.meta.url), 'utf8').match(/^## (\d+\.\d+\.\d+)/m)[1], version);
@@ -169,7 +207,8 @@ const report = (env) => new Promise((resolve, reject) => execFile(process.execPa
   repScript, '--report',
 ], { env: { ...process.env, TZ: 'Europe/Madrid', PLUGIN_DATA: '', ...env } }, (err, out) => (err ? reject(err) : resolve(out))));
 const homes = join(dir, 'homes'), projects = join(homes, 'claude/projects'), sessions = join(homes, 'codex/sessions/2026/11/07');
-for (const folder of [join(projects, 'p/s1/subagents'), sessions, join(homes, 'codex/archived_sessions')]) mkdirSync(folder, { recursive: true });
+const agyLogs = join(homes, 'gemini/antigravity-cli/brain/conv-1/.system_generated/logs');
+for (const folder of [join(projects, 'p/s1/subagents'), sessions, join(homes, 'codex/archived_sessions'), agyLogs]) mkdirSync(folder, { recursive: true });
 const when = (local, text) => text.replace('2026-10-22T10:00:00.000Z', new Date(local).toISOString());
 const opus = (id, local, output_tokens, model = 'claude-opus-5-5') => when(local, answer(id, model, 'end_turn', 0, 0, 0, 0, output_tokens)); // $20 per 1M out
 writeFileSync(join(projects, 'p/s1.jsonl'), [
@@ -193,21 +232,29 @@ const rollout = (turn_id, local, response_id, u) => [line('turn_context', { turn
 writeFileSync(join(sessions, 'rollout-a.jsonl'), rollout('t1', '2026-11-07T09:00+01:00', 'r1', usage(10_000, 0, 0, 1_000))); // $0.08 today
 writeFileSync(join(sessions, 'rollout-b.jsonl'), rollout('t1', '2026-11-07T09:00+01:00', 'r1', usage(10_000, 0, 0, 1_000))); // a fork repeats r1
 writeFileSync(join(homes, 'codex/archived_sessions/rollout-c.jsonl'), rollout('t2', '2026-10-15T09:00+02:00', 'r2', usage(0, 0, 0, 100_000))); // $3.00 last month
-const table = (await report({ CLAUDE_CONFIG_DIR: join(homes, 'claude'), CODEX_HOME: join(homes, 'codex') })).split('\n');
+const agyTranscript = [
+  agyStep(0, 'USER_INPUT', { created_at: new Date('2026-11-07T08:00+01:00').toISOString() }),
+  agyStep(1, 'PLANNER_RESPONSE', { created_at: new Date('2026-11-07T08:00+01:00').toISOString(), model: 'gemini-4-neon-high', input_tokens: 0, cache_read_tokens: 0, output_tokens: 100_000 }), // $1.50 today
+].join('\n');
+writeFileSync(join(agyLogs, 'transcript.jsonl'), agyTranscript);
+writeFileSync(join(agyLogs, 'transcript_full.jsonl'), agyTranscript); // ignored so responses aren't doubled
+const table = (await report({ CLAUDE_CONFIG_DIR: join(homes, 'claude'), CODEX_HOME: join(homes, 'codex'), GEMINI_HOME: join(homes, 'gemini') })).split('\n');
 assert.deepEqual(table.map((row) => row.trim().split(/\s{2,}/)), [
   ['At API list prices, in local time. Weeks start on Monday.'], [''],
   ['Today', 'This week', 'Last week', 'This month', 'Last month'],
+  ['Antigravity', '$1.50', '$1.50', '-', '$1.50', '-'],
+  ['gemini-4-neon', '$1.50', '$1.50', '-', '$1.50', '-'],
   ['Claude Code', '$3.70', '$5.70', '$0.70', '$5.90', '$5.50'],
   ['claude-opus-5-5', '$3.70', '$5.70', '$0.70', '$5.90', '$5.50'],
   ['Codex', '$0.08', '$0.08', '-', '$0.08', '$3.00'],
   ['gpt-5.5', '$0.08', '$0.08', '-', '$0.08', '$3.00'],
-  ['Total', '$3.78', '$5.78', '$0.70', '$5.98', '$8.50'],
+  ['Total', '$5.28', '$7.28', '$0.70', '$7.48', '$8.50'],
   [''],
   ["No price yet for claude-x (1 response), so it's left out: see github.com/elMestre/pennies-for-your-prompt#missing-prices"],
   ["Claude Code deletes transcripts after 30 days, so Last month may lack Claude Code responses from before Oct 8, 2026. To keep them longer, raise cleanupPeriodDays in Claude Code's settings.json."],
   [''],
 ]);
-assert.equal(new Set(table.slice(2, 8).map((row) => row.length)).size, 1); // the columns line up
+assert.equal(new Set(table.slice(2, 10).map((row) => row.length)).size, 1); // the columns line up
 assert.deepEqual(readdirSync(rep).sort(), ['pennies.mjs', 'prices.json']);
 
 // update-prices.mjs, here with LiteLLM's list from a file: it rebuilds each model's entry, priority
@@ -217,14 +264,26 @@ mkdirSync(up);
 copyFileSync(new URL('update-prices.mjs', import.meta.url), upScript);
 writeFileSync(join(up, 'prices.json'), JSON.stringify({ latest: '1.2.3', codex: { 'gpt-x': { input: 1, cached: 0.1, output: 8 } }, claude: {} }));
 const update = (input, ...flags) => {
-  writeFileSync(join(up, 'litellm.json'), JSON.stringify({ 'gpt-x': {
-    litellm_provider: 'openai', mode: 'responses', input_cost_per_token: input / 1e6, cache_read_input_token_cost: 1e-7, output_cost_per_token: 8e-6,
-    input_cost_per_token_priority: (2 * input) / 1e6, cache_read_input_token_cost_priority: 2e-7, output_cost_per_token_priority: 16e-6,
-  } }));
+  writeFileSync(join(up, 'litellm.json'), JSON.stringify({
+    'gpt-x': {
+      litellm_provider: 'openai', mode: 'responses', input_cost_per_token: input / 1e6, cache_read_input_token_cost: 1e-7, output_cost_per_token: 8e-6,
+      input_cost_per_token_priority: (2 * input) / 1e6, cache_read_input_token_cost_priority: 2e-7, output_cost_per_token_priority: 16e-6,
+    },
+    'gemini/gemini-4-neon': {
+      litellm_provider: 'gemini', mode: 'chat', input_cost_per_token: 3e-6, cache_read_input_token_cost: 1.5e-7, output_cost_per_token: 1.5e-5,
+    },
+  }));
   return new Promise((resolve) => execFile(process.execPath, [upScript, join(up, 'litellm.json'), ...flags],
-    (err, out, stderr) => resolve({ err: err && stderr, gptX: JSON.parse(readFileSync(join(up, 'prices.json'), 'utf8')).codex['gpt-x'] })));
+    (err, out, stderr) => {
+      const p = JSON.parse(readFileSync(join(up, 'prices.json'), 'utf8'));
+      resolve({ err: err && stderr, gptX: p.codex['gpt-x'], gemini: p.gemini['gemini-4-neon'] });
+    }));
 };
-assert.deepEqual(await update(2), { err: null, gptX: { input: 2, cached: 0.1, output: 8, priority: { input: 4, cached: 0.2, output: 16 } } });
+assert.deepEqual(await update(2), {
+  err: null,
+  gptX: { input: 2, cached: 0.1, output: 8, priority: { input: 4, cached: 0.2, output: 16 } },
+  gemini: { input: 3, cached: 0.15, output: 15 },
+});
 assert.equal(JSON.parse(readFileSync(join(up, 'prices.json'), 'utf8')).latest, '1.2.3'); // it keeps the release it names
 const jump = await update(20);
 assert.match(jump.err, /moved more than 5x.*\ngpt-x\.input: 2 -> 20\ngpt-x\.priority\.input: 4 -> 40\n$/s);

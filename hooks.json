@@ -1,0 +1,11 @@
+{
+  "pennies": {
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node ./pennies.mjs",
+        "timeout": 10
+      }
+    ]
+  }
+}
