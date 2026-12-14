@@ -16,7 +16,7 @@ What each Codex, Claude Code and Antigravity response cost, shown right under it
 
 Answer `y` to add the marketplace and pick the user scope.
 
-**Codex**, tested with 0.167.0, with Node.js 20 or later. In a terminal:
+**Codex**, tested with 0.177.4, with Node.js 20 or later. In a terminal:
 
 ```sh
 codex plugin marketplace add elMestre/pennies-for-your-prompt && codex plugin add pennies@pennies-for-your-prompt
