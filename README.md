@@ -290,7 +290,7 @@ You need Node.js 20 or later.
 
 Prices are in [`prices.json`](prices.json), in USD per million tokens: `codex` for Codex, `claude` for Claude Code, `gemini` for Gemini models in Antigravity. Each model has `input`, `cached` (cache reads) and `output`. Codex models may add `cacheWrite`; without it, cache writes cost the input price. `long` holds the rates for prompts over `above` input tokens, cache included. `priority` and `flex` hold OpenAI's rates for those tiers, each with its own `long` where there is one.
 
-Codex records fast mode and flex in the session, so those responses get their tier's rates; a tier OpenAI picks for a model by default isn't recorded, so it gets the standard rates. Claude Code responses pay 1.25x the input price for 5-minute cache writes and 2x for 1-hour ones, 2x for fast mode, 1.1x for US-only inference, and $10 per 1K web searches.
+Codex records each turn's tier in the session (fast mode, flex, or the tier a model uses by default), so those responses get their tier's rates; `codex exec` records none, so its responses get the standard rates. Claude Code responses pay 1.25x the input price for 5-minute cache writes and 2x for 1-hour ones, 2x for fast mode, 1.1x for US-only inference, and $10 per 1K web searches.
 
 ### Staying up to date
 
