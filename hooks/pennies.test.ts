@@ -45,13 +45,13 @@ test('/pennies shows the report of the pennies.mjs that comes with the mod', asy
   on('process.run', (_, e) => {
     if (!hasNode) throw new Error('node: not found')
     ran.push([...e.argv])
-    return { value: { exitCode: 0, stdout: 'the table\n', stderr: '' } }
+    return { value: { exitCode: 0, stdout: 'the table\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const command = { command: 'pennies', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
   expect((await $.command.run(command)).text).toBe('the table')
-  expect(ran.map(([node, file, flag]) => [node, file.endsWith('/pennies.mjs'), flag])).toEqual([['node', true, '--report']])
+  expect(ran.map(([node, file, flag]) => [node, file?.endsWith('/pennies.mjs'), flag])).toEqual([['node', true, '--report']])
 
   hasNode = false
   expect((await $.command.run(command)).text).toBe('/pennies needs Node.js 20 or later.')
