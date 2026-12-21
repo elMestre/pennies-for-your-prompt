@@ -95,10 +95,12 @@
     "gpt-6.2-astra": {"input": 8, "cached": 0.4, "cacheWrite": 10, "output": 40, "long": {"above": 272000, "input": 16, "cached": 0.8, "cacheWrite": 20, "output": 60}, "priority": {"input": 16, "cached": 0.8, "cacheWrite": 20, "output": 80, "long": {"above": 272000, "input": 32, "cached": 1.6, "cacheWrite": 40, "output": 120}}},
     "gpt-6.2-astra-healthcare": {"input": 8, "cached": 0.4, "cacheWrite": 10, "output": 40, "long": {"above": 272000, "input": 16, "cached": 0.8, "cacheWrite": 20, "output": 60}, "priority": {"input": 16, "cached": 0.8, "output": 80, "long": {"above": 272000, "input": 32, "cached": 1.6, "output": 120}}},
     "gpt-6.2-astra-law": {"input": 8, "cached": 0.4, "cacheWrite": 10, "output": 40, "long": {"above": 272000, "input": 16, "cached": 0.8, "cacheWrite": 20, "output": 60}},
+    "gpt-6.2-cyber": {"input": 40, "cached": 2, "cacheWrite": 50, "output": 200, "long": {"above": 272000, "input": 80, "cached": 4, "cacheWrite": 100, "output": 300}},
     "gpt-6.2-sol": {"input": 2, "cached": 0.1, "cacheWrite": 2.5, "output": 10, "long": {"above": 272000, "input": 4, "cached": 0.2, "cacheWrite": 5, "output": 15}, "priority": {"input": 4, "cached": 0.2, "cacheWrite": 5, "output": 20, "long": {"above": 272000, "input": 8, "cached": 0.4, "cacheWrite": 10, "output": 30}}},
     "gpt-6.2-sol-healthcare": {"input": 2, "cached": 0.1, "cacheWrite": 2.5, "output": 10, "long": {"above": 272000, "input": 4, "cached": 0.2, "cacheWrite": 5, "output": 15}, "priority": {"input": 4, "cached": 0.2, "output": 20, "long": {"above": 272000, "input": 8, "cached": 0.4, "output": 30}}},
     "gpt-6.3-astra": {"input": 8, "cached": 0.4, "cacheWrite": 10, "output": 40, "long": {"above": 272000, "input": 16, "cached": 0.8, "cacheWrite": 20, "output": 60}, "priority": {"input": 16, "cached": 0.8, "cacheWrite": 20, "output": 80, "long": {"above": 272000, "input": 32, "cached": 1.6, "cacheWrite": 40, "output": 120}}},
     "gpt-6.3-astra-healthcare": {"input": 8, "cached": 0.4, "cacheWrite": 10, "output": 40, "long": {"above": 272000, "input": 16, "cached": 0.8, "cacheWrite": 20, "output": 60}, "priority": {"input": 16, "cached": 0.8, "output": 80, "long": {"above": 272000, "input": 32, "cached": 1.6, "output": 120}}},
+    "gpt-6.3-astra-law": {"input": 8, "cached": 0.4, "cacheWrite": 10, "output": 40, "long": {"above": 272000, "input": 16, "cached": 0.8, "cacheWrite": 20, "output": 60}},
     "gpt-audio": {"input": 2.5, "cached": 2.5, "output": 10},
     "gpt-audio-1.5": {"input": 2.5, "cached": 2.5, "output": 10},
     "gpt-audio-2025-08-28": {"input": 2.5, "cached": 2.5, "output": 10},
@@ -142,10 +144,12 @@
     "claude-opus-4-8": {"input": 5, "cached": 0.5, "output": 25},
     "claude-opus-5": {"input": 5, "cached": 0.5, "output": 25},
     "claude-opus-5-5": {"input": 4, "cached": 0.2, "output": 20},
+    "claude-opus-5-6": {"input": 4, "cached": 0.2, "output": 20},
     "claude-sonnet-4-5": {"input": 3, "cached": 0.3, "output": 15},
     "claude-sonnet-4-6": {"input": 3, "cached": 0.3, "output": 15},
     "claude-sonnet-5": {"input": 2, "cached": 0.2, "output": 10},
-    "claude-sonnet-5-5": {"input": 2, "cached": 0.1, "output": 10}
+    "claude-sonnet-5-5": {"input": 2, "cached": 0.1, "output": 10},
+    "claude-sonnet-5-6": {"input": 2, "cached": 0.1, "output": 10}
   },
   "gemini": {
     "gemini-2.0-flash": {"input": 0.15, "cached": 0.0375, "output": 0.6},
