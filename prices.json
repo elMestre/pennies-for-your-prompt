@@ -186,6 +186,7 @@
     "gemini-gemma-2-27b-it": {"input": 0.35, "cached": 0.35, "output": 1.05},
     "gemini-gemma-2-9b-it": {"input": 0.35, "cached": 0.35, "output": 1.05},
     "gemini-helium": {"input": 1.5, "cached": 0.075, "output": 7.5},
+    "gemini-helium-cyber-permissive": {"input": 1.5, "cached": 0.075, "output": 7.5},
     "gemini-omni-1.1-flash": {"input": 1.5, "cached": 1.5, "output": 9},
     "gemini-omni-1.1-flash-preview": {"input": 1.5, "cached": 1.5, "output": 9},
     "gemini-omni-1.2-flash": {"input": 1.5, "cached": 1.5, "output": 9},
